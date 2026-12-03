@@ -1851,11 +1851,19 @@
                     <p>JPG, PNG từ máy</p>
                     <input type="file" id="imgInput" accept=".jpg,.jpeg,.png,.bmp,.webp" multiple>
                 </div>
-                <div class="drop-zone" id="dropCameraScan" onclick="triggerCameraScan()"
+                <div class="drop-zone" id="dropCameraScan" onclick="triggerGalleryScan()"
                     style="border-style:dashed; border-color:#10b981; background:rgba(16,185,129,0.08);">
                     <div class="icon">📷</div>
                     <h3 style="color:#10b981;">Chụp & Scan</h3>
-                    <p>Camera gốc điện thoại → Nắn thẳng, lọc nét, xuất PDF</p>
+                    <p style="margin-bottom:0.55rem;">Nắn thẳng 4 góc, lọc nét, xuất & chia sẻ PDF</p>
+                    <div style="display:flex; gap:0.4rem; justify-content:center; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-emerald"
+                            style="padding:0.32rem 0.65rem; font-size:0.78rem; border-radius:8px;"
+                            onclick="event.stopPropagation(); triggerCameraScan();">📷 Chụp camera</button>
+                        <button type="button" class="btn btn-outline"
+                            style="padding:0.32rem 0.65rem; font-size:0.78rem; border-radius:8px; border-color:#10b981; color:#10b981;"
+                            onclick="event.stopPropagation(); triggerGalleryScan();">🖼️ Chọn ảnh gốc</button>
+                    </div>
                 </div>
                 <div class="drop-zone" id="pasteZone"
                     style="border-style:dashed; border-color:var(--primary); background:rgba(99,102,241,0.06);">
@@ -1865,6 +1873,7 @@
                 </div>
             </div>
             <input type="file" id="cameraScanInput" accept="image/*" capture="environment" style="display:none;">
+            <input type="file" id="galleryScanInput" accept="image/*" multiple style="display:none;">
 
             <!-- PDF Settings -->
             <div class="settings-row" id="pdfSettings" style="display:none;">
@@ -1914,6 +1923,7 @@
                 </div>
                 <div style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap;">
                     <button class="btn btn-outline" onclick="triggerCameraScan()" title="Chụp thêm trang bằng camera gốc">📷 Chụp thêm</button>
+                    <button class="btn btn-outline" onclick="triggerGalleryScan()" title="Chọn thêm ảnh gốc từ thư viện">🖼️ Chọn ảnh gốc</button>
                     <button class="btn btn-outline" onclick="selectAll()">Chọn tất cả</button>
                     <button class="btn btn-outline" onclick="deselectAll()">Bỏ chọn</button>
                     <button class="btn btn-danger-outline" onclick="removeAllImages()">Xóa tất cả</button>
@@ -1923,6 +1933,11 @@
                     <button class="btn btn-outline" id="btnDownloadPdf" onclick="exportOrShareScannedPdf(false)" title="Tải file PDF về máy">
                         ⬇️ Tải PDF
                     </button>
+                    <label title="Tự động xóa toàn bộ ảnh tạm trên server và giao diện web ngay sau khi gửi/tải PDF xong"
+                        style="display:inline-flex; align-items:center; gap:0.35rem; font-size:0.82rem; color:var(--text-muted); cursor:pointer; padding:0.25rem 0.5rem; border:1px dashed var(--border); border-radius:8px;">
+                        <input type="checkbox" id="autoCleanupAfterPdf" checked style="accent-color:#10b981; cursor:pointer;">
+                        <span>🧹 Tự xóa trên web sau khi xuất PDF</span>
+                    </label>
                     <button class="btn btn-purple" id="btnNext1Top" onclick="goToStep(2)" style="font-weight:700;">
                         Tiếp theo -> Chọn Prompt ➡️
                     </button>
@@ -8006,7 +8021,10 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
             previewMode: false,
             previewUrl: null,
             activeCorner: -1,
-            drawRect: { x: 0, y: 0, w: 1, h: 1 }
+            drawRect: { x: 0, y: 0, w: 1, h: 1 },
+            queue: [],
+            queueTotal: 0,
+            lastSource: 'gallery'
         };
         let pendingSharePdfFile = null;
 
@@ -8014,7 +8032,18 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
         if (cameraScanInputEl) {
             cameraScanInputEl.addEventListener('change', (e) => {
                 if (e.target.files && e.target.files.length > 0) {
-                    handleCameraScanFile(e.target.files[0]);
+                    scannerState.lastSource = 'camera';
+                    startScannerQueue(Array.from(e.target.files));
+                }
+            });
+        }
+
+        const galleryScanInputEl = document.getElementById('galleryScanInput');
+        if (galleryScanInputEl) {
+            galleryScanInputEl.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                    scannerState.lastSource = 'gallery';
+                    startScannerQueue(Array.from(e.target.files));
                 }
             });
         }
@@ -8024,6 +8053,51 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
             if (!inp) return;
             inp.value = '';
             inp.click();
+        }
+
+        function triggerGalleryScan() {
+            const inp = document.getElementById('galleryScanInput');
+            if (!inp) return;
+            inp.value = '';
+            inp.click();
+        }
+
+        function startScannerQueue(files) {
+            if (!files || files.length === 0) return;
+            scannerState.queue = files.slice(1);
+            scannerState.queueTotal = files.length;
+            updateScannerQueueUI();
+            handleCameraScanFile(files[0]);
+        }
+
+        function updateScannerQueueUI() {
+            const titleEl = document.getElementById('scannerModalTitle');
+            const btnNextEl = document.getElementById('btnScannerSaveNext');
+            const btnSaveEl = document.getElementById('btnScannerSaveOnly');
+            const btnShareEl = document.getElementById('btnScannerSaveAndShare');
+            const remaining = scannerState.queue.length;
+            const total = scannerState.queueTotal || 1;
+            const currentIdx = total - remaining;
+
+            if (titleEl) {
+                titleEl.textContent = total > 1
+                    ? `Chỉnh 4 góc & Scan (Ảnh ${currentIdx}/${total})`
+                    : 'Chỉnh 4 góc & Scan tài liệu';
+            }
+            if (btnNextEl && btnSaveEl) {
+                if (remaining > 0) {
+                    btnNextEl.style.display = 'none';
+                    if (btnShareEl) btnShareEl.style.display = 'none';
+                    btnSaveEl.textContent = `✅ Lưu & Sang ảnh kế (${currentIdx + 1}/${total})`;
+                } else {
+                    btnNextEl.style.display = '';
+                    if (btnShareEl) btnShareEl.style.display = '';
+                    btnNextEl.textContent = scannerState.lastSource === 'camera'
+                        ? '➕ Lưu & Chụp tiếp'
+                        : '➕ Lưu & Chọn ảnh tiếp';
+                    btnSaveEl.textContent = '✅ Lưu thêm vào lưới';
+                }
+            }
         }
 
         function setScannerLoading(visible, text) {
@@ -8080,15 +8154,21 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
             }
         }
 
-        function closeScannerModal() {
+        function closeScannerModal(keepQueue = false) {
             const modal = document.getElementById('scannerModal');
             if (modal) modal.style.display = 'none';
             if (scannerState.previewUrl) {
                 URL.revokeObjectURL(scannerState.previewUrl);
                 scannerState.previewUrl = null;
             }
-            const inp = document.getElementById('cameraScanInput');
-            if (inp) inp.value = '';
+            if (!keepQueue) {
+                scannerState.queue = [];
+                scannerState.queueTotal = 0;
+            }
+            const inp1 = document.getElementById('cameraScanInput');
+            if (inp1) inp1.value = '';
+            const inp2 = document.getElementById('galleryScanInput');
+            if (inp2) inp2.value = '';
         }
 
         function drawScannerCanvas() {
@@ -8363,7 +8443,7 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
             }
         }
 
-        async function saveScannedPage(captureNext) {
+        async function saveScannedPage(captureNext, shareNow = false) {
             if (!sessionId || !scannerState.rawFilename) return;
             setScannerLoading(true, '💾 Đang xử lý & lưu trang scan...');
             try {
@@ -8388,11 +8468,34 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
                 allImages.push({ ...data.image, selected: true });
                 renderImageGrid();
                 setScannerLoading(false);
-                closeScannerModal();
                 showToast(`✅ Đã lưu Trang ${allImages.length} sắc nét!`);
 
+                if (scannerState.queue.length > 0) {
+                    const nextFile = scannerState.queue.shift();
+                    if (scannerState.previewUrl) {
+                        URL.revokeObjectURL(scannerState.previewUrl);
+                        scannerState.previewUrl = null;
+                    }
+                    updateScannerQueueUI();
+                    handleCameraScanFile(nextFile);
+                    return;
+                }
+
+                closeScannerModal();
+
+                if (shareNow) {
+                    await exportOrShareScannedPdf(true);
+                    return;
+                }
+
                 if (captureNext) {
-                    setTimeout(() => triggerCameraScan(), 180);
+                    setTimeout(() => {
+                        if (scannerState.lastSource === 'camera') {
+                            triggerCameraScan();
+                        } else {
+                            triggerGalleryScan();
+                        }
+                    }, 180);
                 }
             } catch (err) {
                 setScannerLoading(false);
@@ -8456,6 +8559,12 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
             showToast('⬇️ Đã tải file PDF về máy!');
         }
 
+        function clearScannedSessionUI() {
+            allImages = [];
+            sessionId = null;
+            renderImageGrid();
+        }
+
         async function exportOrShareScannedPdf(wantShare) {
             const selected = allImages.filter(img => img.selected);
             const targetImages = selected.length > 0 ? selected : allImages;
@@ -8463,6 +8572,9 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
                 showError('Chưa có trang ảnh nào để xuất PDF!');
                 return;
             }
+
+            const autoCleanEl = document.getElementById('autoCleanupAfterPdf');
+            const shouldCleanup = autoCleanEl ? !!autoCleanEl.checked : true;
 
             const now = new Date();
             const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
@@ -8477,7 +8589,8 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
                     body: JSON.stringify({
                         session_id: sessionId,
                         filenames: targetImages.map(img => img.filename),
-                        title: pdfTitle
+                        title: pdfTitle,
+                        cleanup_after: shouldCleanup
                     })
                 });
                 if (!res.ok) {
@@ -8486,6 +8599,10 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
                 }
                 const pdfBlob = await res.blob();
                 hideProgress();
+
+                if (shouldCleanup) {
+                    clearScannedSessionUI();
+                }
 
                 const pdfFile = new File([pdfBlob], pdfFilename, { type: 'application/pdf' });
                 const canNativeShare = wantShare && typeof navigator.canShare === 'function' && navigator.canShare({ files: [pdfFile] });
@@ -8496,7 +8613,9 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
                             files: [pdfFile],
                             title: 'Tài liệu Scan PDF'
                         });
-                        showToast('✅ Đã chia sẻ file PDF!');
+                        showToast(shouldCleanup
+                            ? '✅ Đã chia sẻ PDF & dọn sạch ảnh trên web!'
+                            : '✅ Đã chia sẻ file PDF!');
                     } catch (shareErr) {
                         if (shareErr && shareErr.name === 'AbortError') return;
                         // Trên iOS Safari đôi khi cần 1 cú chạm trực tiếp sau khi fetch xong
@@ -8505,9 +8624,13 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
                 } else {
                     triggerBlobDownload(pdfBlob, pdfFilename);
                     if (wantShare) {
-                        showToast('⬇️ Máy tính / trình duyệt này không có bảng Share file — đã tải PDF về máy!');
+                        showToast(shouldCleanup
+                            ? '⬇️ Đã tải PDF về máy & dọn sạch ảnh trên web!'
+                            : '⬇️ Máy tính / trình duyệt này không có bảng Share file — đã tải PDF về máy!');
                     } else {
-                        showToast(`⬇️ Đã tải ${pdfFilename} (${targetImages.length} trang)!`);
+                        showToast(shouldCleanup
+                            ? `⬇️ Đã tải ${pdfFilename} (${targetImages.length} trang) & dọn sạch ảnh trên web!`
+                            : `⬇️ Đã tải ${pdfFilename} (${targetImages.length} trang)!`);
                     }
                 }
             } catch (err) {
@@ -8621,7 +8744,7 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
         <div class="scanner-modal-box">
             <div class="scanner-header">
                 <div style="font-weight:700; font-size:1rem; display:flex; align-items:center; gap:0.45rem;">
-                    <span>📷</span> Chỉnh 4 góc & Scan tài liệu
+                    <span>📷</span> <span id="scannerModalTitle">Chỉnh 4 góc & Scan tài liệu</span>
                 </div>
                 <button class="btn btn-outline" style="padding:0.25rem 0.65rem;" onclick="closeScannerModal()">✕</button>
             </div>
@@ -8647,8 +8770,9 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
                         <button class="btn btn-outline" id="btnScannerPreview" style="padding:0.4rem 0.65rem; font-size:0.82rem;" onclick="toggleScannerPreview()">👁️ Xem thử</button>
                     </div>
                     <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
-                        <button class="btn btn-outline" style="padding:0.48rem 0.8rem; font-size:0.85rem;" onclick="saveScannedPage(true)">➕ Lưu & Chụp tiếp</button>
-                        <button class="btn btn-emerald" style="padding:0.48rem 0.95rem; font-size:0.88rem;" onclick="saveScannedPage(false)">✅ Lưu trang này</button>
+                        <button class="btn btn-outline" id="btnScannerSaveNext" style="padding:0.48rem 0.75rem; font-size:0.84rem;" onclick="saveScannedPage(true)">➕ Lưu & Chụp tiếp</button>
+                        <button class="btn btn-outline" id="btnScannerSaveOnly" style="padding:0.48rem 0.8rem; font-size:0.84rem;" onclick="saveScannedPage(false, false)">✅ Lưu thêm vào lưới</button>
+                        <button class="btn btn-emerald" id="btnScannerSaveAndShare" style="padding:0.48rem 0.95rem; font-size:0.88rem; font-weight:700;" onclick="saveScannedPage(false, true)">📤 Lưu & Gửi Mess/Zalo</button>
                     </div>
                 </div>
             </div>
