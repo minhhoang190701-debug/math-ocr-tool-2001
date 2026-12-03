@@ -6,6 +6,7 @@ Chuyển PDF/Ảnh → Gemini OCR → LaTeX → Preview
 import io
 import os
 import re
+import time
 import json
 import uuid
 import shutil
@@ -445,6 +446,34 @@ async def get_image(session_id: str, filename: str):
 
 # ═══════════ LIGHTWEIGHT DOCUMENT SCANNER API ═══════════
 
+def cleanup_old_temp_sessions(max_age_minutes: int = 30, exclude_session_id: str | None = None) -> int:
+    """Tự động dọn các thư mục phiên tạm quá hạn trong temp_output để tiết kiệm RAM/ổ đĩa trên Render."""
+    removed = 0
+    if not TEMP_DIR.exists():
+        return 0
+    cutoff = time.time() - max_age_minutes * 60
+    try:
+        for entry in TEMP_DIR.iterdir():
+            if not entry.is_dir():
+                continue
+            if exclude_session_id and entry.name == exclude_session_id:
+                continue
+            try:
+                latest_mtime = entry.stat().st_mtime
+                for child in entry.iterdir():
+                    cm = child.stat().st_mtime
+                    if cm > latest_mtime:
+                        latest_mtime = cm
+                if latest_mtime < cutoff:
+                    shutil.rmtree(entry, ignore_errors=True)
+                    removed += 1
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return removed
+
+
 @app.post("/api/scanner/detect-corners")
 async def scanner_detect_corners(
     file: UploadFile = File(...),
@@ -453,6 +482,7 @@ async def scanner_detect_corners(
     """Nhận ảnh từ camera điện thoại, chuẩn hóa hướng EXIF và tự động tìm 4 góc tờ giấy."""
     if not session_id or not (TEMP_DIR / session_id).exists():
         session_id = str(uuid.uuid4())
+    cleanup_old_temp_sessions(max_age_minutes=30, exclude_session_id=session_id)
     session_dir = TEMP_DIR / session_id
     session_dir.mkdir(parents=True, exist_ok=True)
 
@@ -518,6 +548,12 @@ async def scanner_process(request: Request):
         out_filename = f"scan_{uuid.uuid4().hex[:8]}.jpg"
         (session_dir / out_filename).write_bytes(jpg_bytes)
 
+        # Xóa ngay ảnh chụp gốc (nặng 2-5MB) sau khi đã lưu ảnh scan nén nhẹ
+        try:
+            raw_path.unlink(missing_ok=True)
+        except Exception:
+            pass
+
         existing_count = sum(
             1 for f in session_dir.iterdir()
             if f.is_file() and not f.name.startswith("scan_raw_")
@@ -543,6 +579,7 @@ async def scanner_export_pdf(request: Request):
     session_id = body.get("session_id")
     filenames = body.get("filenames") or []
     title = str(body.get("title") or "Tai_lieu_scan").strip()
+    cleanup_after = bool(body.get("cleanup_after", False))
 
     if not session_id or not filenames:
         raise HTTPException(400, "Chưa chọn trang ảnh nào để xuất PDF!")
@@ -563,6 +600,9 @@ async def scanner_export_pdf(request: Request):
 
     try:
         pdf_bytes = build_pdf_from_images(safe_paths)
+        if cleanup_after:
+            shutil.rmtree(session_dir, ignore_errors=True)
+        cleanup_old_temp_sessions(max_age_minutes=30, exclude_session_id=None if cleanup_after else session_id)
         safe_title = re.sub(r"[^a-zA-Z0-9_\-]", "_", title)[:60] or "Tai_lieu_scan"
         return Response(
             content=pdf_bytes,
@@ -574,6 +614,21 @@ async def scanner_export_pdf(request: Request):
         )
     except Exception as e:
         raise HTTPException(500, f"Lỗi tạo file PDF: {e}")
+
+
+@app.post("/api/scanner/cleanup")
+async def scanner_cleanup(request: Request):
+    """Xóa ngay toàn bộ ảnh tạm của phiên hiện tại trên server sau khi gửi/tải PDF xong."""
+    body = await request.json()
+    session_id = str(body.get("session_id") or "").strip()
+    deleted = False
+    if session_id and Path(session_id).name == session_id:
+        session_dir = TEMP_DIR / session_id
+        if session_dir.exists() and session_dir.is_dir():
+            shutil.rmtree(session_dir, ignore_errors=True)
+            deleted = True
+    old_removed = cleanup_old_temp_sessions(max_age_minutes=30)
+    return {"ok": True, "deleted": deleted, "old_sessions_removed": old_removed}
 
 
 def smart_trim_figure(img: Image.Image, thresh: int = 240, margin: int = 5, is_table: bool = False) -> Image.Image:
