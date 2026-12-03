@@ -25,6 +25,7 @@ d:\TU HOC VIBE CODE\TEST-2\
 ├── requirements.txt                      # Danh sách thư viện chuẩn cho môi trường Cloud
 ├── .gitignore                            # Bảo vệ API Key .env và ngăn file rác temp_output đẩy lên GitHub
 ├── core/
+│   ├── document_scanner.py               # Engine Scan tài liệu siêu nhẹ (Pillow + NumPy + PyMuPDF): bắt 4 góc, nắn phẳng, lọc màu, ghép PDF A4
 │   ├── word_exporter.py                  # Bộ xuất Word lõi (LaTeX -> MathML -> OMML, nhúng ảnh chuẩn A4)
 │   ├── omml_converter.py                 # Bộ giải mã đệ quy OMML XML Word -> LaTeX & chuẩn hóa vectơ
 │   ├── pdf_native_extractor.py           # Bóc tách ảnh Bitmap & Vector Drawing PDF 300 DPI chống đen
@@ -216,6 +217,9 @@ File VBA được lưu sẵn tại: [vba_source/ChuanHoaDeToan.bas](file:///d:/T
 | `/api/ai-ocr-question` | `POST` | Dùng Gemini AI đọc lại, sửa lỗi công thức KaTeX ($...$) và chuẩn hóa câu hỏi toán học (OCR / Math Fallback). |
 | `/api/ai-solve-question` | `POST` | Dùng Gemini AI giải chi tiết bài toán và tự động nhận diện đáp án trắc nghiệm đúng ($A, B, C, D$). |
 | `/api/export-slide-offline` | `POST` | Đóng gói toàn bộ slide kèm ảnh Base64 thành file HTML độc lập trình chiếu offline không cần mạng. |
+| `/api/scanner/detect-corners` | `POST` | Nhận ảnh chụp camera gốc điện thoại, chuẩn hóa EXIF và tự động tìm 4 góc tờ giấy. |
+| `/api/scanner/process` | `POST` | Nắn phẳng phối cảnh 4 góc, xoay 90° và áp dụng bộ lọc scan (`magic` / `bw` / `gray` / `original`). |
+| `/api/scanner/export-pdf` | `POST` | Ghép các trang ảnh đã scan/chọn ở Bước 1 thành file PDF khổ A4 nhẹ, nét để tải hoặc chia sẻ Zalo/Messenger. |
 | `/api/export-docx` | `POST` | Đóng gói và xuất file Word (.docx) chứa công thức chuẩn OMML Native và hình ảnh nhúng chuẩn A4. |
 
 ---
@@ -648,6 +652,13 @@ Mặc dù hệ thống đã rất mạnh mẽ và ổn định, vẫn còn một
       - **Bảng Viết Phấn Đa Năng (Stroke Stack)**: Tọa độ chuẩn hóa `[nx, ny]` tự vẽ lại khi resize, 5 màu phấn nhanh, chế độ Highlight (`globalAlpha = 0.35`), Tẩy cục bộ (`destination-out`), Hoàn tác (`Ctrl+Z`), đồng bộ 2 màn qua `CMD_DRAW_STROKE` & `CMD_UNDO_DRAW`.
       - **Bảng Nháp Trống Tức Thì (Phím `W`)**: Mở lớp canvas trống toàn màn hình theo theme hiện tại, tách riêng nét vẽ slide & bảng nháp, đồng bộ qua `CMD_SCRATCHPAD`, bấm lại `W` quay về đúng câu đang chiếu.
       - **Vận hành 100% Offline (Không cần Wi-Fi)**: Toàn bộ KaTeX 0.16.9 (kèm 20 font `.woff2`) và Cropper.js 1.6.2 lưu cục bộ tại `static/vendor/` và phục vụ qua `/static` trong `app.py`.
+
+    - **Xuất Word MathType 7.0 OLE & Đổi Trực Tiếp Word (OMML / `$..$`) → MathType Siêu Tốc (2026-11-26)**:
+      - Module [core/mathtype_builder.py](file:///d:/TU%20HOC%20VIBE%20CODE/TEST-2/core/mathtype_builder.py): Gọi trực tiếp 64-bit native `C:\Program Files (x86)\MathType\System\64\MT6.dll` (`MTSetEqnFromLangStr` UTF-16LE + `MTGetLastDimension`) và COM Server `Equation.DSMT4` (`CLSID {0002CE03-0000-0000-C000-000000000046}`) để tạo `oleObject*.bin` (in-memory qua `CreateILockBytesOnHGlobal` + `OleSave`) và ảnh preview `image_mt_*.wmf` (kèm Aldus Placeable Header + căn baseline `<w:position w:val="-{baseline*2}"/>`), tốc độ ~30–50ms/công thức, có cache & dedup part.
+      - Tích hợp `math_format="mathtype"` trong `core/word_exporter.py` và nút **`⚡ Xuất Word (MathType)`** ở Bước 3 trên `templates/index.html`.
+      - Tích hợp hàm `convert_docx_to_mathtype(...)` (đổi cả Word Equation OMML `<m:oMath>`/`<m:oMathPara>` lẫn LaTeX `$...$`/`$$...$$` trực tiếp trong file `.docx` có sẵn, bảo toàn 100% ảnh, bảng biểu, lề, font gốc), API `GET /api/mathtype-status` + `POST /api/convert-docx-mathtype` (hỗ trợ 1 hoặc nhiều file `.docx` đóng gói `.zip`), Modal **`⚡ Đổi Word → MathType`** ở đầu trang chủ Web và script CLI [scripts/batch_tex_to_mathtype.py](file:///d:/TU%20HOC%20VIBE%20CODE/TEST-2/scripts/batch_tex_to_mathtype.py).
+      - Sửa tận gốc 2 lỗi sâu trong `core/word_exporter.py`: (1) `sanitize_text_aesthetics` xóa nhầm `$$` của Display Math (`r'\$[ \t]*\$'`); (2) Display Math `$$...$$` không tách đoạn độc lập khiến phương án `A. B. C. D.` dính `$` bị nhảy lên trên hệ phương trình.
+      - **Hạng mục cần tối ưu ở phiên kế tiếp**: Chuyển lời gọi `MathTypeConverter` trong `app.py` ra worker thread riêng (`asyncio.to_thread` / `ThreadPoolExecutor(max_workers=1)`) để không block event loop khi xử lý file `.docx` lớn (~1 MB, 200–400 công thức OMML), thay `_cleanup_headless_mathtype` từ PowerShell sang Win32 API thuần (`ctypes`), và thêm progress bar realtime (SSE/polling) trên Modal Web.
 
 ---
 

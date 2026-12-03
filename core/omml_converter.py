@@ -99,6 +99,61 @@ def omml_element_to_latex(element) -> str:
         text = text.replace("\u2212", "-").replace("−", "-")
         # Chuẩn hóa dấu nhân
         text = text.replace("\u22c5", " \\cdot ").replace("·", " \\cdot ")
+        # Chuẩn hóa các ký hiệu toán học Unicode phổ biến sang lệnh LaTeX chuẩn
+        _OMML_UNICODE_MAP = {
+            "\u221e": " \\infty ",        # ∞
+            "\u2264": " \\le ",           # ≤
+            "\u2a7d": " \\le ",           # ⩽
+            "\u2265": " \\ge ",           # ≥
+            "\u2a7e": " \\ge ",           # ⩾
+            "\u2260": " \\ne ",           # ≠
+            "\u2248": " \\approx ",       # ≈
+            "\u2261": " \\equiv ",        # ≡
+            "\u00b1": " \\pm ",           # ±
+            "\u2213": " \\mp ",           # ∓
+            "\u00d7": " \\times ",        # ×
+            "\u00f7": " \\div ",          # ÷
+            "\u2200": " \\forall ",       # ∀
+            "\u2203": " \\exists ",       # ∃
+            "\u2208": " \\in ",           # ∈
+            "\u2209": " \\notin ",        # ∉
+            "\u2282": " \\subset ",       # ⊂
+            "\u2286": " \\subseteq ",     # ⊆
+            "\u222a": " \\cup ",          # ∪
+            "\u2229": " \\cap ",          # ∩
+            "\u2205": " \\emptyset ",     # ∅
+            "\u29f5": " \\setminus ",     # ⧵
+            "\u2216": " \\setminus ",     # ∖
+            "\u21d2": " \\Rightarrow ",   # ⇒
+            "\u21d0": " \\Leftarrow ",    # ⇐
+            "\u21d4": " \\Leftrightarrow ", # ⇔
+            "\u22a5": " \\perp ",         # ⊥
+            "\u2225": " \\parallel ",     # ∥
+            "\u2220": " \\angle ",        # ∠
+            "\u2218": " \\circ ",         # ∘
+            "\u00b0": "^{\\circ}",        # °
+            "\u211d": " \\mathbb{R} ",    # ℝ
+            "\u2124": " \\mathbb{Z} ",    # ℤ
+            "\u2115": " \\mathbb{N} ",    # ℕ
+            "\u211a": " \\mathbb{Q} ",    # ℚ
+            "\u0394": " \\Delta ",        # Δ
+            "\u03c0": " \\pi ",           # π
+            "\u03b1": " \\alpha ",        # α
+            "\u03b2": " \\beta ",         # β
+            "\u03b3": " \\gamma ",        # γ
+            "\u03b4": " \\delta ",        # δ
+            "\u03b5": " \\varepsilon ",   # ε
+            "\u03b8": " \\theta ",        # θ
+            "\u03bb": " \\lambda ",       # λ
+            "\u03bc": " \\mu ",           # μ
+            "\u03c3": " \\sigma ",        # σ
+            "\u03c6": " \\varphi ",       # φ
+            "\u03c9": " \\omega ",        # ω
+            "\u03a9": " \\Omega ",        # Ω
+        }
+        for ch, repl in _OMML_UNICODE_MAP.items():
+            if ch in text:
+                text = text.replace(ch, repl)
         # Chuẩn hóa các biến thể dấu phẩy đỉnh (prime) sang dấu nháy đơn chuẩn
         text = normalize_primes(text)
         return text

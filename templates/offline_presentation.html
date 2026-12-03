@@ -80,6 +80,11 @@
         #laser { position: fixed; width: 16px; height: 16px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 16px 6px rgba(239,68,68,0.85); pointer-events: none; z-index: 99995; transform: translate(-50%, -50%); display: none; }
         .progress-bar { position: absolute; bottom: 0; left: 0; height: 4px; background: linear-gradient(90deg, #6366f1, #10b981); transition: width 0.2s; z-index: 1000; }
         @keyframes presFadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* Modal Chỉnh Sửa Câu Hỏi (Offline) */
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.8); backdrop-filter: blur(5px); display: none; align-items: center; justify-content: center; z-index: 1000001; user-select: text; }
+        .modal-overlay.active { display: flex; }
+        .modal-card { max-width: 1380px; width: 96vw; height: 92vh; display: flex; flex-direction: column; padding: 1.25rem; background: #0f172a; border: 1px solid #334155; border-radius: 12px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.85); color: #f8fafc; }
     </style>
 </head>
 <body>
@@ -100,6 +105,8 @@
                 <button class="btn" onclick="toggleSolution()" id="btnSol">💡 Lời giải & Đáp án</button>
                 <button class="btn" onclick="toggleDrawing()" id="btnDraw">✏️ Bút vẽ</button>
                 <button class="btn" onclick="clearDrawing()" id="btnClearDraw" style="display:none;">🗑️ Xóa</button>
+                <button class="btn" onclick="openInlineQuickEditor()" id="btnEdit" style="background:rgba(245,158,11,0.25); border-color:#f59e0b; color:#fbbf24; font-weight:700;">✏️ Sửa câu này</button>
+                <button class="btn" onclick="downloadUpdatedHtml()" id="btnSaveFile" style="background:#10b981; border-color:#059669; color:#fff; font-weight:700;">💾 Lưu file HTML</button>
                 <button class="btn" onclick="toggleLaser()" id="btnLaser">🔴 Laser</button>
                 <button class="btn" onclick="toggleBlackout()">⬛ Màn đen</button>
                 <button class="btn" onclick="toggleFullscreen()">⛶ Toàn màn hình</button>
@@ -115,15 +122,112 @@
             <div style="display:flex; align-items:center; gap:0.8rem;">
                 <select id="jumpSelect" onchange="jumpTo(this.value)" style="background:rgba(255,255,255,0.15); color:inherit; border:1px solid rgba(255,255,255,0.3); padding:0.35rem 0.6rem; border-radius:6px; font-weight:600; outline:none;"></select>
                 <span id="counter" style="font-weight:700;"></span>
-                <span style="font-size:0.75rem; opacity:0.65;">[←/→]: Đổi slide • [Space / A]: Đáp án • [B]: Màn đen</span>
+                <span style="font-size:0.75rem; opacity:0.65;">[←/→]: Đổi slide • [Space]: Đáp án • [E]: Sửa câu • [B]: Màn đen</span>
             </div>
             <button class="btn" onclick="nextSlide()" style="padding:0.45rem 1.1rem; background:#6366f1; color:#fff;">Câu sau (→) ▶</button>
         </div>
         <div class="progress-bar" id="progressBar"></div>
     </div>
 
+    <!-- ═══════════ MODAL SỬA ĐỀ & LIVE PREVIEW (OFFLINE) ═══════════ -->
+    <div class="modal-overlay" id="inlineSlideEditorModal">
+        <div class="modal-card">
+            <!-- Header -->
+            <div style="display: flex; justify-content: space-between; align-items: center; padding-bottom: 0.8rem; border-bottom: 1px solid #334155;">
+                <div style="display: flex; align-items: center; gap: 0.6rem;">
+                    <span style="font-size: 1.3rem;">✏️</span>
+                    <div>
+                        <h3 style="margin: 0; font-size: 1.15rem; color: #f8fafc; display: flex; align-items: center; gap: 0.5rem;">
+                            Chỉnh sửa câu hỏi
+                            <span id="editorSlideBadge" style="background: rgba(251,191,36,0.2); color: #fbbf24; border: 1px solid rgba(251,191,36,0.4); font-size: 0.85rem; padding: 2px 10px; border-radius: 999px;">Câu 1</span>
+                        </h3>
+                        <div style="font-size: 0.8rem; color: #94a3b8; margin-top: 2px;">
+                            Hỗ trợ công thức LaTeX ($..$, $$..$$). Cột phải xem trước KaTeX trực tiếp theo thời gian thực.
+                        </div>
+                    </div>
+                </div>
+                <button class="btn" type="button" onclick="closeInlineQuickEditor()" style="padding: 0.3rem 0.7rem; font-size: 1.1rem; border-color: #475569; color: #cbd5e1;">✕</button>
+            </div>
+
+            <!-- Body 2 Cột -->
+            <div style="display: flex; gap: 1rem; flex: 1; min-height: 0; margin-top: 0.8rem;">
+                <!-- CỘT TRÁI: Soạn thảo -->
+                <div style="flex: 1; display: flex; flex-direction: column; gap: 0.7rem; overflow-y: auto; padding-right: 0.5rem;">
+                    <!-- Hàng: Tiêu đề & Phần thi -->
+                    <div style="display: flex; gap: 0.6rem;">
+                        <div style="flex: 1;">
+                            <label style="font-size: 0.8rem; font-weight: 600; color: #cbd5e1; display: block; margin-bottom: 4px;">Tiêu đề nhãn câu:</label>
+                            <input type="text" id="editorTitleInput" oninput="updateInlineEditorPreview()"
+                                style="width: 100%; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 0.45rem 0.6rem; border-radius: 6px; font-weight: 700; outline: none;">
+                        </div>
+                        <div style="flex: 1;">
+                            <label style="font-size: 0.8rem; font-weight: 600; color: #cbd5e1; display: block; margin-bottom: 4px;">Phần thi (Tùy chọn):</label>
+                            <input type="text" id="editorSectionInput" oninput="updateInlineEditorPreview()"
+                                style="width: 100%; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 0.45rem 0.6rem; border-radius: 6px; outline: none;">
+                        </div>
+                    </div>
+
+                    <!-- Thân đề bài -->
+                    <div style="display: flex; flex-direction: column;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                            <label style="font-size: 0.8rem; font-weight: 600; color: #cbd5e1;">Nội dung đề bài (Hỗ trợ LaTeX $...$, ảnh ___PRES_IMAGE___):</label>
+                            <span style="font-size: 0.72rem; color: #38bdf8;">Ví dụ: $|\vec{u}| = 3$</span>
+                        </div>
+                        <textarea id="editorQuestionInput" rows="5" oninput="updateInlineEditorPreview()"
+                            style="width: 100%; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 0.6rem; border-radius: 6px; font-family: 'Consolas', monospace; font-size: 0.95rem; line-height: 1.45; resize: vertical; outline: none;"></textarea>
+                    </div>
+
+                    <!-- Các phương án A, B, C, D -->
+                    <div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                            <label style="font-size: 0.8rem; font-weight: 600; color: #cbd5e1;">Các phương án trắc nghiệm:</label>
+                            <button type="button" class="btn" onclick="addEditorChoice()" style="padding: 2px 8px; font-size: 0.75rem; border-color: #38bdf8; color: #38bdf8;">+ Thêm phương án</button>
+                        </div>
+                        <div id="editorChoicesList" style="display: flex; flex-direction: column; gap: 0.45rem;"></div>
+                    </div>
+
+                    <!-- Lời giải & Đáp án -->
+                    <div style="display: flex; flex-direction: column; margin-top: 0.3rem;">
+                        <label style="font-size: 0.8rem; font-weight: 600; color: #ffd84d; margin-bottom: 4px;">💡 Lời giải chi tiết (Tùy chọn):</label>
+                        <textarea id="editorSolutionInput" rows="4" oninput="updateInlineEditorPreview()"
+                            style="width: 100%; background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 0.6rem; border-radius: 6px; font-family: 'Consolas', monospace; font-size: 0.92rem; line-height: 1.45; resize: vertical; outline: none;"></textarea>
+                    </div>
+                </div>
+
+                <!-- CỘT PHẢI: Live Preview KaTeX -->
+                <div style="flex: 1; display: flex; flex-direction: column; background: #1e293b; border: 1px solid #334155; border-radius: 8px; overflow: hidden;">
+                    <div style="background: #0f172a; padding: 0.5rem 0.8rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;">
+                        <span style="font-weight: 700; font-size: 0.85rem; color: #38bdf8; display: flex; align-items: center; gap: 4px;">
+                            👁️ Live Preview KaTeX (Thời gian thực)
+                        </span>
+                        <span style="font-size: 0.75rem; color: #94a3b8;">Cập nhật khi gõ</span>
+                    </div>
+                    <div id="editorLivePreviewContent" style="flex: 1; overflow-y: auto; padding: 1.2rem; font-family: 'Be Vietnam Pro', sans-serif;"></div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 0.8rem; border-top: 1px solid #334155; margin-top: 0.6rem;">
+                <span style="font-size: 0.8rem; color: #94a3b8;">
+                    💡 Mẹo: Nhấn <kbd style="background:#1e293b; border:1px solid #475569; padding:2px 6px; border-radius:4px; font-size:0.75rem;">Ctrl + Enter</kbd> để Lưu nhanh • <kbd style="background:#1e293b; border:1px solid #475569; padding:2px 6px; border-radius:4px; font-size:0.75rem;">Esc</kbd> để Đóng
+                </span>
+                <div style="display: flex; gap: 0.6rem;">
+                    <button class="btn" type="button" onclick="closeInlineQuickEditor()" style="padding: 0.45rem 1.2rem;">Đóng</button>
+                    <button class="btn" type="button" onclick="saveInlineQuickEditor()" style="padding: 0.45rem 1.4rem; font-weight: 700; background: #3b82f6; border-color: #2563eb; color: #fff;">
+                        💾 Cập nhật Slide
+                    </button>
+                    <button class="btn" type="button" onclick="downloadUpdatedHtml()" style="padding: 0.45rem 1.5rem; font-weight: 700; background: #10b981; border-color: #059669; color: #fff;">
+                        📥 Lưu & Tải file HTML mới
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script id="slidesDataScript">
+        var slides = /*__SLIDES_DATA__*/[];
+    </script>
     <script>
-        const slides = /*__SLIDES_DATA__*/[];
 
         function escapeHtml(str) {
             if (!str) return '';
@@ -355,6 +459,38 @@
             renderSlide();
         }
 
+        function isMarkdownTable(rows) {
+            if (!rows || rows.length < 2) return false;
+            let hasSeparator = false;
+            let separatorIdx = -1;
+            const parsedRows = rows.map((r, idx) => {
+                let clean = r.trim().replace(/^\|/, '').replace(/\|$/, '');
+                let cells = clean.split('|').map(c => c.trim());
+                const isSep = cells.length >= 2 && cells.every(c => /^:?-{2,}:?$/.test(c));
+                if (isSep) {
+                    hasSeparator = true;
+                    separatorIdx = idx;
+                }
+                return { cells, isSep };
+            });
+            // 1. Có dòng phân cách Markdown chuẩn (|---|---| hoặc |:---|:---|)
+            if (hasSeparator && separatorIdx > 0 && parsedRows.length >= 2) {
+                return true;
+            }
+            // 2. Không có separator nhưng tất cả các hàng đều bọc trong cặp |...| và có cùng số cột (>= 2 cột)
+            const allWrappedInPipes = rows.every(r => {
+                const t = r.trim();
+                return t.startsWith('|') && t.endsWith('|') && (t.match(/\|/g) || []).length >= 3;
+            });
+            if (allWrappedInPipes && rows.length >= 2) {
+                const colCount = parsedRows[0].cells.length;
+                if (colCount >= 2 && parsedRows.every(r => r.cells.length === colCount)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         function buildOfflineTableHtml(rows) {
             if (!rows || rows.length === 0) return '';
             let parsedRows = [];
@@ -390,33 +526,79 @@
 
         function renderOfflineQuestionText(text) {
             if (!text) return '';
-            let processed = text.replace(/\|\s*\|\s*/g, '|\n|');
-            const lines = processed.split('\n');
+            text = normalizeInputText(text);
+
+            // 🛡️ BƯỚC 1: KHÓA KÉT SẮT TOÀN BỘ CÔNG THỨC TOÁN HỌC ($$..$$, $..$, \[..\], \(..\))
+            // Tuyệt đối bảo vệ các ký hiệu toán học có dấu gạch đứng:
+            // Độ dài vectơ |\vec{u}|, trị tuyệt đối |x|, định thức ma trận, xác suất P(A|B)...
+            const mathTokens = [];
+            let maskedText = text.replace(/(\$\$[\s\S]*?\$\$|\$[^$\n]+?\$|\\\[[\s\S]*?\\\]|\\\([\s\S]+?\\\))/g, (m) => {
+                const tok = `___OFFLINE_MATH_TOK_${mathTokens.length}___`;
+                mathTokens.push(m);
+                return tok;
+            });
+
+            const unmaskMath = (str) => {
+                if (!str || !mathTokens.length) return str || '';
+                return str.replace(/___OFFLINE_MATH_TOK_(\d+)___/g, (_, idx) => mathTokens[parseInt(idx, 10)] || '');
+            };
+
+            // 1. Tự động sửa lỗi dính hàng của bảng bên ngoài công thức toán: | | -> |\n|
+            let processed = maskedText.replace(/\|\s*\|\s*/g, '|\n|');
+
+            // 2. Tách các dòng và bóc tách nếu text câu hỏi bị dính liền với bảng
+            const rawLines = processed.split('\n');
+            const lines = [];
+            rawLines.forEach(l => {
+                const trimmed = l.trim();
+                if (!trimmed) return;
+                const firstPipe = trimmed.indexOf('|');
+                if (firstPipe > 0) {
+                    const textBefore = trimmed.substring(0, firstPipe).trim();
+                    const tableRow = trimmed.substring(firstPipe).trim();
+                    const pipeCount = (tableRow.match(/\|/g) || []).length;
+                    if (tableRow.startsWith('|') && tableRow.endsWith('|') && pipeCount >= 3) {
+                        if (textBefore) lines.push(textBefore);
+                        lines.push(tableRow);
+                        return;
+                    }
+                }
+                lines.push(trimmed);
+            });
+
             let outputParts = [];
             let tableBuf = [];
             const flush = () => {
                 if (tableBuf.length > 0) {
-                    if (tableBuf.filter(r => (r.match(/\|/g) || []).length >= 2).length >= 1) {
-                        outputParts.push(buildOfflineTableHtml(tableBuf));
+                    // BẮT BUỘC kiểm tra tính hợp lệ của bảng: Phải có ít nhất 2 hàng, có separator hoặc đồng nhất số cột >= 2
+                    if (isMarkdownTable(tableBuf)) {
+                        const unmaskedRows = tableBuf.map(r => unmaskMath(r));
+                        outputParts.push(buildOfflineTableHtml(unmaskedRows));
                     } else {
-                        tableBuf.forEach(l => outputParts.push(richPresMath(l)));
+                        tableBuf.forEach(l => outputParts.push(richPresMath(unmaskMath(l))));
                     }
                     tableBuf = [];
                 }
             };
+
             lines.forEach(l => {
                 const t = l.trim();
-                if (t.startsWith('|') && (t.match(/\|/g) || []).length >= 2) tableBuf.push(t);
-                else {
+                const isSeparatorCandidate = /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/.test(t);
+                const isTableRowCandidate = t.startsWith('|') && t.endsWith('|') && (t.match(/\|/g) || []).length >= 3;
+
+                if (isSeparatorCandidate || isTableRowCandidate) {
+                    tableBuf.push(t);
+                } else {
                     flush();
                     if (t) {
-                        const subMatch = t.match(/^([a-l][\)\/\.]|\([a-l]\)|[1-9]\d?[\)\/\.]|\([1-9]\d?\))\s+(.*)$/i);
+                        const unmaskedLine = unmaskMath(t);
+                        const subMatch = unmaskedLine.match(/^([a-l][\)\/\.]|\([a-l]\)|[1-9]\d?[\)\/\.]|\([1-9]\d?\))\s+(.*)$/i);
                         if (subMatch) {
                             const lbl = subMatch[1].trim();
                             const subBody = subMatch[2].trim();
                             outputParts.push('<div class="pres-sub-item"><span class="pres-sub-item-badge">' + escapeHtml(lbl) + '</span><div class="pres-sub-item-content">' + richPresMath(subBody) + '</div></div>');
                         } else {
-                            outputParts.push(richPresMath(t));
+                            outputParts.push(richPresMath(unmaskedLine));
                         }
                     }
                 }
@@ -632,6 +814,257 @@
 
         function clearDrawing() { if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height); }
 
+        // ═══════════ TÍNH NĂNG CHỈNH SỬA & LƯU FILE HTML OFFLINE ═══════════
+        let editorChoicesState = [];
+
+        function showOfflineToast(msg) {
+            let t = document.getElementById('offlineToast');
+            if (!t) {
+                t = document.createElement('div');
+                t.id = 'offlineToast';
+                t.style.cssText = 'position:fixed; bottom:30px; right:30px; z-index:999999; background:#10b981; color:#fff; font-weight:700; padding:10px 20px; border-radius:8px; box-shadow:0 10px 25px rgba(0,0,0,0.5); font-size:0.95rem; display:flex; align-items:center; gap:8px; animation:presFadeIn 0.2s ease;';
+                document.body.appendChild(t);
+            }
+            t.textContent = msg;
+            t.style.display = 'flex';
+            clearTimeout(t._timer);
+            t._timer = setTimeout(() => { if (t) t.style.display = 'none'; }, 3500);
+        }
+
+        function openInlineQuickEditor() {
+            if (!slides || slides.length === 0) return;
+            const s = slides[currentIdx];
+            const modal = document.getElementById('inlineSlideEditorModal');
+            if (!modal || !s) return;
+
+            document.getElementById('editorSlideBadge').textContent = s.title || ('Câu ' + (currentIdx + 1));
+            document.getElementById('editorTitleInput').value = s.title || ('Câu ' + (currentIdx + 1) + ':');
+            document.getElementById('editorSectionInput').value = s.section || '';
+            document.getElementById('editorQuestionInput').value = s.questionText || '';
+            document.getElementById('editorSolutionInput').value = s.solution || '';
+
+            editorChoicesState = [];
+            if (s.choices && Array.isArray(s.choices) && s.choices.length > 0) {
+                editorChoicesState = s.choices.map(c => ({
+                    label: c.label || '',
+                    text: c.text || '',
+                    isCorrect: !!c.isCorrect
+                }));
+            }
+            renderEditorChoicesList();
+            modal.classList.add('active');
+            updateInlineEditorPreview();
+
+            setTimeout(() => {
+                const inp = document.getElementById('editorQuestionInput');
+                if (inp) inp.focus();
+            }, 60);
+        }
+
+        function closeInlineQuickEditor() {
+            const modal = document.getElementById('inlineSlideEditorModal');
+            if (modal) modal.classList.remove('active');
+        }
+
+        function renderEditorChoicesList() {
+            const list = document.getElementById('editorChoicesList');
+            if (!list) return;
+
+            if (editorChoicesState.length === 0) {
+                list.innerHTML = '<div style="font-size:0.85rem; color:#94a3b8; font-style:italic; padding:0.4rem 0;">Chưa có phương án trắc nghiệm. Bấm nút phía trên để thêm.</div>';
+                return;
+            }
+
+            let html = '';
+            editorChoicesState.forEach((c, idx) => {
+                html += `
+                    <div style="display:flex; align-items:center; gap:0.4rem; background:#1e293b; padding:0.35rem 0.5rem; border-radius:6px; border:1px solid #334155;">
+                        <input type="text" value="${escapeHtml(c.label)}" oninput="onEditorChoiceLabelChange(${idx}, this.value)"
+                            style="width:48px; text-align:center; font-weight:700; background:#0f172a; border:1px solid #475569; color:#fde047; padding:0.3rem 0.2rem; border-radius:4px; font-size:0.85rem;">
+                        <input type="text" value="${escapeHtml(c.text)}" oninput="onEditorChoiceTextChange(${idx}, this.value)" placeholder="Nội dung phương án ($...$)"
+                            style="flex:1; background:#0f172a; border:1px solid #475569; color:#f1f5f9; padding:0.35rem 0.6rem; border-radius:4px; font-family:'Consolas', monospace; font-size:0.9rem;">
+                        <label style="display:flex; align-items:center; gap:3px; font-size:0.75rem; color:${c.isCorrect ? '#34d399' : '#94a3b8'}; cursor:pointer; font-weight:${c.isCorrect ? '700' : 'normal'}; white-space:nowrap; padding:0 4px;">
+                            <input type="radio" name="editorCorrectRadio" ${c.isCorrect ? 'checked' : ''} onchange="onEditorChoiceCorrectChange(${idx})" style="cursor:pointer; accent-color:#10b981;">
+                            Đúng
+                        </label>
+                        <button type="button" onclick="removeEditorChoice(${idx})" title="Xóa phương án này"
+                            style="background:transparent; border:none; color:#ef4444; font-size:1rem; cursor:pointer; padding:0 4px; line-height:1;">✕</button>
+                    </div>
+                `;
+            });
+            list.innerHTML = html;
+        }
+
+        function onEditorChoiceLabelChange(idx, val) {
+            if (editorChoicesState[idx]) {
+                editorChoicesState[idx].label = val;
+                updateInlineEditorPreview();
+            }
+        }
+
+        function onEditorChoiceTextChange(idx, val) {
+            if (editorChoicesState[idx]) {
+                editorChoicesState[idx].text = val;
+                updateInlineEditorPreview();
+            }
+        }
+
+        function onEditorChoiceCorrectChange(idx) {
+            editorChoicesState.forEach((c, i) => { c.isCorrect = (i === idx); });
+            renderEditorChoicesList();
+            updateInlineEditorPreview();
+        }
+
+        function addEditorChoice() {
+            const labels = ['A', 'B', 'C', 'D', 'E', 'F'];
+            const nextLabel = labels[editorChoicesState.length] || '';
+            editorChoicesState.push({ label: nextLabel, text: '', isCorrect: false });
+            renderEditorChoicesList();
+            updateInlineEditorPreview();
+        }
+
+        function removeEditorChoice(idx) {
+            editorChoicesState.splice(idx, 1);
+            renderEditorChoicesList();
+            updateInlineEditorPreview();
+        }
+
+        function updateInlineEditorPreview() {
+            const previewBox = document.getElementById('editorLivePreviewContent');
+            if (!previewBox) return;
+
+            const title = document.getElementById('editorTitleInput') ? document.getElementById('editorTitleInput').value.trim() : '';
+            const section = document.getElementById('editorSectionInput') ? document.getElementById('editorSectionInput').value.trim() : '';
+            const qText = document.getElementById('editorQuestionInput') ? document.getElementById('editorQuestionInput').value.trim() : '';
+            const solText = document.getElementById('editorSolutionInput') ? document.getElementById('editorSolutionInput').value.trim() : '';
+
+            const s = (slides && slides[currentIdx]) ? slides[currentIdx] : {};
+            let imgSrc = '';
+            if (s.imageData) {
+                imgSrc = s.imageData.dataUrl || (s.imageData.imageName ? ('data:image/png;base64,' + s.imageData.dataUrl) : '');
+            }
+
+            let qBodyHtml = '';
+            if (qText.includes('___PRES_IMAGE___')) {
+                const parts = qText.split('___PRES_IMAGE___');
+                const before = renderOfflineQuestionText(parts[0].trim());
+                const after = parts.slice(1).map(p => renderOfflineQuestionText(p.trim())).join('<br>');
+                const imgTag = imgSrc ? `<div style="text-align:center; margin:0.8rem 0;"><img src="${imgSrc}" style="max-height:160px; max-width:100%; border-radius:6px; border:1px solid #334155;"></div>` : '';
+                qBodyHtml = `${before ? `<div style="margin-bottom:0.6rem;">${before}</div>` : ''}${imgTag}${after ? `<div style="margin-top:0.6rem;">${after}</div>` : ''}`;
+            } else {
+                qBodyHtml = renderOfflineQuestionText(qText);
+                if (imgSrc) {
+                    qBodyHtml += `<div style="text-align:center; margin:0.8rem 0;"><img src="${imgSrc}" style="max-height:160px; max-width:100%; border-radius:6px; border:1px solid #334155;"></div>`;
+                }
+            }
+
+            let choicesHtml = '';
+            if (editorChoicesState && editorChoicesState.length > 0) {
+                choicesHtml += '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:0.5rem; margin-top:1rem;">';
+                editorChoicesState.forEach((c) => {
+                    const badgeBg = c.isCorrect ? '#10b981' : 'rgba(255,255,255,0.08)';
+                    const badgeColor = c.isCorrect ? '#ffffff' : '#fde047';
+                    const itemBorder = c.isCorrect ? '2px solid #10b981' : '1px solid #334155';
+                    const itemBg = c.isCorrect ? 'rgba(16,185,129,0.12)' : 'rgba(15,23,42,0.6)';
+
+                    choicesHtml += `
+                        <div style="display:flex; align-items:flex-start; gap:0.5rem; padding:0.5rem 0.7rem; border-radius:8px; border:${itemBorder}; background:${itemBg};">
+                            <span style="font-weight:800; font-size:0.95rem; background:${badgeBg}; color:${badgeColor}; padding:2px 8px; border-radius:4px; min-width:28px; text-align:center;">${escapeHtml(c.label)}</span>
+                            <div style="flex:1; font-size:0.95rem; line-height:1.4;">${richPresMath(c.text || '')}</div>
+                            ${c.isCorrect ? '<span style="color:#10b981; font-weight:700; font-size:0.85rem;">✓</span>' : ''}
+                        </div>
+                    `;
+                });
+                choicesHtml += '</div>';
+            }
+
+            let solHtml = '';
+            if (solText) {
+                let cleanSol = solText.replace(/^(?:Lời giải|Hướng dẫn giải|Giải chi tiết|HDG)[\s:.\-]*/i, '').trim();
+                solHtml = `
+                    <div style="margin-top:1rem; padding:0.8rem 1rem; border-radius:8px; background:rgba(251,191,36,0.08); border-left:4px solid #f59e0b;">
+                        <div style="font-weight:700; color:#ffd84d; font-size:0.85rem; margin-bottom:0.3rem;">💡 HƯỚNG DẪN GIẢI CHI TIẾT</div>
+                        <div style="font-size:0.92rem; line-height:1.5;">${richPresMath(cleanSol)}</div>
+                    </div>
+                `;
+            }
+
+            previewBox.innerHTML = `
+                <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.8rem;">
+                    ${section ? `<span style="background:rgba(14,165,233,0.18); color:#38bdf8; border:1px solid rgba(14,165,233,0.35); font-size:0.75rem; font-weight:700; padding:2px 8px; border-radius:4px;">${escapeHtml(section)}</span>` : ''}
+                    <span style="background:#f59e0b; color:#0f172a; font-weight:800; font-size:0.85rem; padding:2px 8px; border-radius:4px;">${escapeHtml(title || 'Câu hỏi')}</span>
+                    <span style="font-size:0.8rem; color:#94a3b8; font-style:italic;">Câu ${currentIdx + 1} / ${slides.length}</span>
+                </div>
+                <div style="font-size:1.05rem; line-height:1.6; color:#f8fafc;">
+                    ${qBodyHtml}
+                </div>
+                ${choicesHtml}
+                ${solHtml}
+            `;
+        }
+
+        function saveInlineQuickEditor() {
+            if (!slides || slides.length === 0 || currentIdx >= slides.length) return;
+            const s = slides[currentIdx];
+
+            const newTitle = document.getElementById('editorTitleInput') ? document.getElementById('editorTitleInput').value.trim() : '';
+            const newSection = document.getElementById('editorSectionInput') ? document.getElementById('editorSectionInput').value.trim() : '';
+            const newQuestionText = document.getElementById('editorQuestionInput') ? document.getElementById('editorQuestionInput').value.trim() : '';
+            const newSolution = document.getElementById('editorSolutionInput') ? document.getElementById('editorSolutionInput').value.trim() : '';
+
+            if (newTitle) s.title = newTitle;
+            s.section = newSection;
+            s.questionText = newQuestionText;
+            s.solution = newSolution || null;
+
+            s.choices = editorChoicesState.map(c => ({
+                label: (c.label || '').trim(),
+                text: autoWrapOfflineMath((c.text || '').trim()),
+                isCorrect: !!c.isCorrect
+            }));
+
+            // Cập nhật thẻ <select> điều hướng
+            const sel = document.getElementById('jumpSelect');
+            if (sel) {
+                sel.innerHTML = slides.map((item, idx) => '<option value="' + idx + '">Câu ' + (idx + 1) + ': ' + escapeHtml(item.title || '') + '</option>').join('');
+                sel.value = currentIdx;
+            }
+
+            renderSlide();
+            closeInlineQuickEditor();
+            showOfflineToast(`✏️ Đã cập nhật ${s.title || 'Slide'} thành công!`);
+        }
+
+        function downloadUpdatedHtml() {
+            // Đảm bảo đóng modal trước khi serialize
+            closeInlineQuickEditor();
+
+            // Cập nhật trực tiếp thẻ script chứa dữ liệu slides
+            const scriptEl = document.getElementById('slidesDataScript');
+            if (scriptEl) {
+                let cleanJson = JSON.stringify(slides);
+                cleanJson = cleanJson.replace(/<\/script>/gi, '<\\/script>');
+                scriptEl.textContent = '\n        var slides = ' + cleanJson + ';\n    ';
+            }
+
+            const toast = document.getElementById('offlineToast');
+            if (toast) toast.remove();
+
+            const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+            const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const d = new Date();
+            const dateStr = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+            a.href = url;
+            a.download = `[TrinhChieu]_De_Thi_Toan_${dateStr}.html`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showOfflineToast('💾 Đã lưu và tải file HTML mới về máy thành công!');
+        }
+
         window.onload = function() {
             canvas = document.getElementById('canvasDraw');
             if (canvas) {
@@ -658,6 +1091,20 @@
         };
 
         document.addEventListener('keydown', (e) => {
+            // Kiểm tra nếu Modal sửa đang mở
+            const modal = document.getElementById('inlineSlideEditorModal');
+            const isModalOpen = modal && modal.classList.contains('active');
+            if (isModalOpen) {
+                if (e.key === 'Escape') {
+                    closeInlineQuickEditor();
+                    e.preventDefault();
+                } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                    saveInlineQuickEditor();
+                    e.preventDefault();
+                }
+                return;
+            }
+
             switch(e.key) {
                 case 'Escape': {
                     const pop = document.querySelector('img.zoomed-pop');
@@ -677,6 +1124,7 @@
                 case 'ArrowLeft': case 'PageUp': prevSlide(); break;
                 case 'b': case 'B': toggleBlackout(); break;
                 case 'a': case 'A': case 's': case 'S': toggleSolution(); break;
+                case 'e': case 'E': openInlineQuickEditor(); break;
                 case 'l': case 'L': toggleLaser(); break;
                 case 'p': case 'P': toggleDrawing(); break;
                 case 'c': case 'C': toggleSplit(); break;

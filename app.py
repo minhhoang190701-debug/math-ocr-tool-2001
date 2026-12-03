@@ -57,6 +57,12 @@ from core.omml_converter import (
     unmask_math_tokens,
     normalize_primes
 )
+from core.document_scanner import (
+    load_image_exif_safe,
+    detect_document_corners,
+    process_scan,
+    build_pdf_from_images,
+)
 from core.pdf_native_extractor import (
     extract_native_images_from_doc,
     find_matching_native_image,
@@ -435,6 +441,139 @@ async def get_image(session_id: str, filename: str):
         raise HTTPException(404, "Ảnh không tồn tại!")
     media_type = "image/png" if filename.endswith(".png") else "image/jpeg"
     return FileResponse(str(filepath), media_type=media_type, filename=filename)
+
+
+# ═══════════ LIGHTWEIGHT DOCUMENT SCANNER API ═══════════
+
+@app.post("/api/scanner/detect-corners")
+async def scanner_detect_corners(
+    file: UploadFile = File(...),
+    session_id: str = Form(None),
+):
+    """Nhận ảnh từ camera điện thoại, chuẩn hóa hướng EXIF và tự động tìm 4 góc tờ giấy."""
+    if not session_id or not (TEMP_DIR / session_id).exists():
+        session_id = str(uuid.uuid4())
+    session_dir = TEMP_DIR / session_id
+    session_dir.mkdir(parents=True, exist_ok=True)
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(400, "File ảnh rỗng!")
+
+    try:
+        # Chuẩn hóa xoay EXIF và giới hạn độ phân giải tiết kiệm RAM cho Render Free
+        norm_img = load_image_exif_safe(raw_bytes)
+        buf = io.BytesIO()
+        norm_img.save(buf, format="JPEG", quality=92, optimize=True)
+        norm_bytes = buf.getvalue()
+
+        raw_filename = f"scan_raw_{uuid.uuid4().hex[:8]}.jpg"
+        (session_dir / raw_filename).write_bytes(norm_bytes)
+
+        corners = detect_document_corners(norm_bytes)
+        return {
+            "session_id": session_id,
+            "raw_filename": raw_filename,
+            "preview_url": f"/api/image/{session_id}/{raw_filename}",
+            "width": norm_img.width,
+            "height": norm_img.height,
+            "corners": corners,
+        }
+    except Exception as e:
+        raise HTTPException(400, f"Không thể đọc ảnh chụp: {e}")
+
+
+@app.post("/api/scanner/process")
+async def scanner_process(request: Request):
+    """Nắn phẳng 4 góc, xoay và áp dụng bộ lọc scan (magic / bw / gray / original)."""
+    body = await request.json()
+    session_id = body.get("session_id")
+    raw_filename = Path(str(body.get("raw_filename", ""))).name
+    corners = body.get("corners")
+    mode = body.get("mode", "magic")
+    rotation = int(body.get("rotation", 0))
+    preview_only = bool(body.get("preview_only", False))
+
+    if not session_id or not raw_filename:
+        raise HTTPException(400, "Thiếu thông tin phiên hoặc ảnh gốc!")
+
+    session_dir = TEMP_DIR / session_id
+    raw_path = session_dir / raw_filename
+    if not raw_path.exists():
+        raise HTTPException(404, "Không tìm thấy ảnh gốc để scan!")
+
+    try:
+        raw_bytes = raw_path.read_bytes()
+        jpg_bytes, out_w, out_h = process_scan(
+            raw_bytes,
+            corners=corners,
+            mode=mode,
+            rotation=rotation,
+            jpeg_quality=80 if preview_only else 90,
+        )
+
+        if preview_only:
+            return Response(content=jpg_bytes, media_type="image/jpeg")
+
+        out_filename = f"scan_{uuid.uuid4().hex[:8]}.jpg"
+        (session_dir / out_filename).write_bytes(jpg_bytes)
+
+        existing_count = sum(
+            1 for f in session_dir.iterdir()
+            if f.is_file() and not f.name.startswith("scan_raw_")
+        )
+        return {
+            "session_id": session_id,
+            "image": {
+                "page": existing_count,
+                "filename": out_filename,
+                "width": out_w,
+                "height": out_h,
+                "url": f"/api/image/{session_id}/{out_filename}",
+            },
+        }
+    except Exception as e:
+        raise HTTPException(500, f"Lỗi xử lý ảnh scan: {e}")
+
+
+@app.post("/api/scanner/export-pdf")
+async def scanner_export_pdf(request: Request):
+    """Ghép các trang ảnh đã scan/chọn ở Bước 1 thành 1 file PDF A4 nhẹ, nét để tải hoặc chia sẻ Zalo/Mess."""
+    body = await request.json()
+    session_id = body.get("session_id")
+    filenames = body.get("filenames") or []
+    title = str(body.get("title") or "Tai_lieu_scan").strip()
+
+    if not session_id or not filenames:
+        raise HTTPException(400, "Chưa chọn trang ảnh nào để xuất PDF!")
+
+    session_dir = TEMP_DIR / session_id
+    if not session_dir.exists():
+        raise HTTPException(404, "Phiên làm việc không tồn tại!")
+
+    safe_paths = []
+    for name in filenames:
+        clean_name = Path(str(name)).name
+        p = session_dir / clean_name
+        if p.exists() and p.is_file():
+            safe_paths.append(p)
+
+    if not safe_paths:
+        raise HTTPException(404, "Không tìm thấy ảnh hợp lệ để ghép PDF!")
+
+    try:
+        pdf_bytes = build_pdf_from_images(safe_paths)
+        safe_title = re.sub(r"[^a-zA-Z0-9_\-]", "_", title)[:60] or "Tai_lieu_scan"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{safe_title}.pdf"',
+                "Cache-Control": "no-store",
+            },
+        )
+    except Exception as e:
+        raise HTTPException(500, f"Lỗi tạo file PDF: {e}")
 
 
 def smart_trim_figure(img: Image.Image, thresh: int = 240, margin: int = 5, is_table: bool = False) -> Image.Image:
@@ -1068,13 +1207,61 @@ AVAILABLE_FALLBACKS = [
 ]
 
 
+# ── Cơ chế tăng tốc & chống lỗi: xoay vòng Key (Round-Robin), cooldown Key/Model lỗi, giới hạn luồng đồng thời ──
+import itertools
+import time as _time
+
+_KEY_RR_COUNTER = itertools.count()
+_KEY_COOLDOWN: dict = {}     # api_key -> thời điểm (monotonic) được dùng lại
+_MODEL_COOLDOWN: dict = {}   # model   -> thời điểm (monotonic) được ưu tiên lại
+_KEY_COOLDOWN_SEC = 60.0     # Key chạm 429/quota: nghỉ 60s
+_MODEL_COOLDOWN_SEC = 90.0   # Model timeout/quá tải: hạ ưu tiên 90s
+_GEMINI_SEM = None
+
+
+def _get_gemini_sem() -> asyncio.Semaphore:
+    """Giới hạn số cuộc gọi Gemini chạy đồng thời (mặc định = min(4, số Key), tối thiểu 2) để không nghẽn/429."""
+    global _GEMINI_SEM
+    if _GEMINI_SEM is None:
+        try:
+            limit = int(os.getenv("GEMINI_MAX_CONCURRENCY", "0"))
+        except ValueError:
+            limit = 0
+        if limit <= 0:
+            limit = min(4, max(2, len(DEFAULT_API_KEYS)))
+        _GEMINI_SEM = asyncio.Semaphore(limit)
+    return _GEMINI_SEM
+
+
+def _order_keys_round_robin(keys: list) -> list:
+    """Xoay vòng Key bắt đầu cho mỗi request; Key đang cooldown được đẩy xuống cuối."""
+    n = len(keys)
+    if n == 0:
+        return []
+    start = next(_KEY_RR_COUNTER) % n
+    rotated = keys[start:] + keys[:start]
+    now = _time.monotonic()
+    ready = [k for k in rotated if _KEY_COOLDOWN.get(k, 0) <= now]
+    cooling = [k for k in rotated if _KEY_COOLDOWN.get(k, 0) > now]
+    return ready + cooling
+
+
+def _order_models(models: list) -> list:
+    """Model vừa timeout/quá tải được đẩy xuống cuối để khỏi chờ lại timeout vô ích."""
+    now = _time.monotonic()
+    ready = [m for m in models if _MODEL_COOLDOWN.get(m, 0) <= now]
+    cooling = [m for m in models if _MODEL_COOLDOWN.get(m, 0) > now]
+    return ready + cooling
+
+
 async def _generate_content_with_retry(img, prompt_text: str, model_name: str = "auto", api_keys: list = None, timeout_seconds: float = 35.0) -> tuple:
     """
     Gọi Gemini với cơ chế bất đồng bộ non-blocking (asyncio.to_thread),
-    tự động nén tối ưu ảnh, áp dụng Timeout Fail-Fast và fallback sang model/key khác khi gặp lỗi.
+    tự động nén tối ưu ảnh, Timeout Fail-Fast, xoay vòng Key (Round-Robin),
+    cooldown Key/Model lỗi, giới hạn luồng đồng thời và thử lại tối đa 2 vòng khi lỗi tạm thời.
     """
-    keys_to_use = [k for k in (api_keys or DEFAULT_API_KEYS) if k]
-    if not keys_to_use:
+    base_keys = [k for k in (api_keys or DEFAULT_API_KEYS) if k]
+    if not base_keys:
         raise RuntimeError("Không có API Key nào khả dụng! Vui lòng kiểm tra cấu hình.")
 
     # Tối ưu kích thước và dung lượng ảnh gửi lên Gemini nếu có ảnh
@@ -1083,53 +1270,73 @@ async def _generate_content_with_retry(img, prompt_text: str, model_name: str = 
 
     clean_model = DEPRECATED_MODEL_MAP.get(model_name, model_name)
     if not clean_model or clean_model == "auto":
-        models_to_try = list(AVAILABLE_FALLBACKS)
+        base_models = list(AVAILABLE_FALLBACKS)
     else:
-        models_to_try = [clean_model]
+        base_models = [clean_model]
         for fb in AVAILABLE_FALLBACKS:
-            if fb not in models_to_try:
-                models_to_try.append(fb)
+            if fb not in base_models:
+                base_models.append(fb)
 
     last_err = None
-    # Thử qua từng API key (nếu key 1 hết quota hoặc lỗi, tự động chuyển key 2)
-    for key_idx, key in enumerate(keys_to_use):
-        client = get_gemini_client(key)
-        if not client:
-            continue
+    max_rounds = 2
+    for round_idx in range(max_rounds):
+        keys_to_use = _order_keys_round_robin(base_keys)
+        models_to_try = _order_models(base_models)
 
-        for current_model in models_to_try:
-            try:
-                print(f"[Gemini OCR] Đang gọi model: {current_model} (Key #{key_idx + 1}: ...{key[-6:]}, timeout={timeout_seconds}s)...")
-                # Bọc lệnh gọi qua asyncio.wait_for với timeout để chống treo vô hạn khi model quá tải
-                response = await asyncio.wait_for(
-                    asyncio.to_thread(
-                        client.models.generate_content,
-                        model=current_model,
-                        contents=gemini_contents
-                    ),
-                    timeout=timeout_seconds
-                )
-                if response and response.text:
-                    if current_model != model_name and model_name != "auto":
-                        print(f"[Gemini OCR] Tự động chuyển đổi thành công từ '{model_name}' sang '{current_model}'!")
-                    else:
-                        print(f"[Gemini OCR] Thành công với model '{current_model}' (Key #{key_idx + 1})")
-                    return response.text, current_model
-                return "", current_model
-            except asyncio.TimeoutError:
-                last_err = f"Model {current_model} phản hồi quá thời gian quy định ({timeout_seconds}s)"
-                print(f"[Gemini OCR Warning] Model {current_model} bị timeout ({timeout_seconds}s), lập tức chuyển model tiếp theo...")
+        for key in keys_to_use:
+            key_no = base_keys.index(key) + 1
+            client = get_gemini_client(key)
+            if not client:
                 continue
-            except Exception as e:
-                last_err = e
-                err_str = str(e)
-                print(f"[Gemini OCR Warning] Key #{key_idx + 1} - Model {current_model} lỗi ({err_str[:90]})...")
-                # Nếu bị Rate Limit (429) hoặc Quota Exceeded, ngưng model này trên key này và thử key tiếp theo
-                if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
-                    print(f"[Gemini OCR] Key #{key_idx + 1} hết quota/bị hạn chế, chuyển sang Key tiếp theo...")
-                    break
-                # Nếu model 404/NOT_FOUND hoặc 503 OVERLOADED thì chuyển model tiếp theo trong cùng key
-                continue
+
+            for current_model in models_to_try:
+                try:
+                    print(f"[Gemini OCR] Đang gọi model: {current_model} (Key #{key_no}: ...{key[-6:]}, timeout={timeout_seconds}s)...")
+                    # Giới hạn số cuộc gọi đồng thời + timeout chống treo vô hạn khi model quá tải
+                    async with _get_gemini_sem():
+                        response = await asyncio.wait_for(
+                            asyncio.to_thread(
+                                client.models.generate_content,
+                                model=current_model,
+                                contents=gemini_contents
+                            ),
+                            timeout=timeout_seconds
+                        )
+                    if response and response.text:
+                        if current_model != model_name and model_name != "auto":
+                            print(f"[Gemini OCR] Tự động chuyển đổi thành công từ '{model_name}' sang '{current_model}'!")
+                        else:
+                            print(f"[Gemini OCR] Thành công với model '{current_model}' (Key #{key_no})")
+                        return response.text, current_model
+                    # Trang trắng / không có nội dung: trả về rỗng như cũ (không thử lại lãng phí lượt gọi)
+                    return "", current_model
+                except asyncio.TimeoutError:
+                    last_err = f"Model {current_model} phản hồi quá thời gian quy định ({timeout_seconds}s)"
+                    _MODEL_COOLDOWN[current_model] = _time.monotonic() + _MODEL_COOLDOWN_SEC
+                    print(f"[Gemini OCR Warning] Model {current_model} bị timeout ({timeout_seconds}s), hạ ưu tiên {int(_MODEL_COOLDOWN_SEC)}s & chuyển model tiếp theo...")
+                    continue
+                except Exception as e:
+                    last_err = e
+                    err_str = str(e)
+                    print(f"[Gemini OCR Warning] Key #{key_no} - Model {current_model} lỗi ({err_str[:90]})...")
+                    # Rate Limit (429) / Quota: cho Key nghỉ ngắn và chuyển ngay sang Key khác
+                    if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
+                        _KEY_COOLDOWN[key] = _time.monotonic() + _KEY_COOLDOWN_SEC
+                        print(f"[Gemini OCR] Key #{key_no} hết quota/bị hạn chế, cho nghỉ {int(_KEY_COOLDOWN_SEC)}s & chuyển sang Key tiếp theo...")
+                        break
+                    # 503 quá tải: hạ ưu tiên model này một lúc
+                    if "503" in err_str or "UNAVAILABLE" in err_str:
+                        _MODEL_COOLDOWN[current_model] = _time.monotonic() + _MODEL_COOLDOWN_SEC
+                    # Key sai/bị khóa/vô hiệu hóa (400, 401, 403): bỏ qua Key này ngay, thử Key khác
+                    if "API_KEY_INVALID" in err_str or "PERMISSION_DENIED" in err_str or "403" in err_str or "401" in err_str or "UNAUTHENTICATED" in err_str:
+                        _KEY_COOLDOWN[key] = _time.monotonic() + 600.0
+                        break
+                    # 404/NOT_FOUND hoặc 503: chuyển model tiếp theo trong cùng key
+                    continue
+
+        if round_idx < max_rounds - 1:
+            print("[Gemini OCR] Tất cả Key/Model đều lỗi tạm thời, nghỉ 3s rồi thử lại vòng 2...")
+            await asyncio.sleep(3.0)
 
     err_msg = str(last_err)
     raise RuntimeError(f"Tất cả các API Key và Model AI đều không phản hồi: {err_msg}")
@@ -1993,21 +2200,453 @@ QUY TẮC BẮT BUỘC:
         raise HTTPException(500, f"Lỗi Gemini AI giải đề: {str(e)}")
 
 
+from concurrent.futures import ThreadPoolExecutor as _MTThreadPoolExecutor
+import threading as _mt_threading
+import time as _mt_time
+
+# Dedicated single-thread executor for MathType COM STA (prevents blocking FastAPI event loop & COM conflicts)
+_MATHTYPE_EXECUTOR = _MTThreadPoolExecutor(max_workers=1, thread_name_prefix="mathtype_com")
+_MT_JOBS: dict[str, dict] = {}
+_MT_JOBS_LOCK = _mt_threading.Lock()
+
+
+def _prune_old_mt_jobs(max_age_sec: float = 1800.0):
+    now = _mt_time.time()
+    with _MT_JOBS_LOCK:
+        stale = [
+            jid for jid, j in _MT_JOBS.items()
+            if j.get("status") in ("done", "error", "cancelled")
+            and (now - j.get("created_at", now)) > max_age_sec
+        ]
+        for jid in stale:
+            _MT_JOBS.pop(jid, None)
+
+
+def _run_mt_batch_job(
+    job_id: str,
+    saved_pairs: list[tuple[Path, Path]],
+    work_dir: Path,
+    convert_omml: bool,
+    convert_latex: bool,
+    standardize: bool = True,
+    margin_preset: str = "compact",
+    choice_layout: str = "auto",
+    renumber_questions: bool = False,
+):
+    """Chạy chuyển đổi .docx -> MathType 7.0 OLE trên dedicated COM STA worker thread."""
+    import zipfile as _zipfile
+    from docx import Document as _DocxDocument
+    from core.mathtype_builder import (
+        MathTypeConverter,
+        convert_docx_to_mathtype,
+        count_docx_equations,
+    )
+
+    with _MT_JOBS_LOCK:
+        job = _MT_JOBS.get(job_id)
+        if not job:
+            return
+        cancel_event = job["cancel_event"]
+
+    t0 = _mt_time.perf_counter()
+
+    def _update(**kwargs):
+        with _MT_JOBS_LOCK:
+            if job_id in _MT_JOBS:
+                _MT_JOBS[job_id].update(kwargs)
+                _MT_JOBS[job_id]["elapsed"] = round(_mt_time.perf_counter() - t0, 2)
+
+    try:
+        if cancel_event.is_set():
+            _update(status="cancelled", phase="Đã hủy", error="Đã hủy chuyển đổi theo yêu cầu người dùng.")
+            return
+
+        _update(status="running", phase="Đang đếm công thức trong file Word...")
+        file_counts = []
+        grand_total = 0
+        for src_p, _ in saved_pairs:
+            if cancel_event.is_set():
+                raise InterruptedError("Đã hủy chuyển đổi theo yêu cầu người dùng.")
+            try:
+                cnt = count_docx_equations(_DocxDocument(str(src_p)), convert_omml=convert_omml, convert_latex=convert_latex)
+            except Exception:
+                cnt = 0
+            file_counts.append(cnt)
+            grand_total += cnt
+
+        _update(total=grand_total, done=0, phase="Đang khởi động MathType 7.0 trong RAM...")
+
+        total_omml = 0
+        total_latex = 0
+        total_fail = 0
+        out_paths: list[Path] = []
+        base_done = 0
+
+        with MathTypeConverter() as mt:
+            for idx, (src_p, dst_p) in enumerate(saved_pairs):
+                if cancel_event.is_set():
+                    raise InterruptedError("Đã hủy chuyển đổi theo yêu cầu người dùng.")
+
+                display_name = dst_p.name.replace("_MathType.docx", ".docx")
+                _update(
+                    file_index=idx + 1,
+                    current_file=display_name,
+                    phase=f"Đang chuyển công thức ({display_name})...",
+                )
+
+                def _on_prog(done_in_file: int, _total_in_file: int, _base: int = base_done):
+                    _update(done=min(grand_total, _base + done_in_file))
+
+                st = convert_docx_to_mathtype(
+                    str(src_p),
+                    str(dst_p),
+                    mt,
+                    convert_omml=convert_omml,
+                    convert_latex=convert_latex,
+                    on_progress=_on_prog,
+                    cancel_event=cancel_event,
+                    standardize=standardize,
+                    margin_preset=margin_preset,
+                    choice_layout=choice_layout,
+                    renumber_questions=renumber_questions,
+                )
+                total_omml += st["omml_ok"]
+                total_latex += st["latex_ok"]
+                total_fail += st["fail"]
+                out_paths.append(dst_p)
+                base_done += file_counts[idx]
+                _update(
+                    done=min(grand_total, base_done),
+                    omml_ok=total_omml,
+                    latex_ok=total_latex,
+                    fail=total_fail,
+                )
+
+        if len(out_paths) == 1:
+            final_path = out_paths[0]
+            dl_name = final_path.name
+            media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        else:
+            _update(phase="Đang đóng gói file ZIP...")
+            final_path = work_dir / f"Word_MathType_{job_id}.zip"
+            with _zipfile.ZipFile(str(final_path), "w", _zipfile.ZIP_DEFLATED) as zf:
+                for p in out_paths:
+                    zf.write(str(p), arcname=p.name)
+            dl_name = "Word_MathType_Batch.zip"
+            media_type = "application/zip"
+
+        _update(
+            status="done",
+            phase="Hoàn tất!",
+            done=grand_total,
+            omml_ok=total_omml,
+            latex_ok=total_latex,
+            fail=total_fail,
+            output_path=str(final_path),
+            download_name=dl_name,
+            media_type=media_type,
+        )
+    except InterruptedError as ie:
+        _update(status="cancelled", phase="Đã hủy", error=str(ie))
+    except Exception as e:
+        _update(status="error", phase="Lỗi chuyển đổi", error=str(e))
+
+
+@app.get("/api/mathtype-status")
+async def get_mathtype_status():
+    """Kiểm tra máy chủ hiện tại có cài đặt MathType (MT6.dll 64-bit) hay không."""
+    from core.mathtype_builder import is_mathtype_available
+    return {"available": is_mathtype_available()}
+
+
+@app.post("/api/convert-docx-mathtype/start")
+async def start_convert_docx_mathtype(
+    files: list[UploadFile] = File(...),
+    convert_omml: bool = Form(True),
+    convert_latex: bool = Form(True),
+    standardize: bool = Form(True),
+    margin_preset: str = Form("compact"),
+    choice_layout: str = Form("auto"),
+    renumber_questions: bool = Form(False),
+):
+    """Khởi tạo job chuyển đổi Word (.docx) -> MathType 7.0 trên worker thread riêng, trả về job_id ngay lập tức."""
+    from core.mathtype_builder import is_mathtype_available
+
+    if not is_mathtype_available():
+        raise HTTPException(
+            400,
+            "Máy chủ hiện không tìm thấy MathType (MT6.dll 64-bit). "
+            "Tính năng Đổi Word → MathType chỉ khả dụng trên máy Windows đã cài đặt MathType 6.9/7.x."
+        )
+
+    valid_files = [f for f in files if f.filename and f.filename.lower().endswith(".docx")]
+    if not valid_files:
+        raise HTTPException(400, "Vui lòng chọn ít nhất 1 file Word (.docx)!")
+
+    _prune_old_mt_jobs()
+    job_id = uuid.uuid4().hex[:10]
+    work_dir = TEMP_DIR / f"mt_convert_{job_id}"
+    in_dir = work_dir / "in"
+    out_dir = work_dir / "out"
+    in_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    saved_pairs: list[tuple[Path, Path]] = []
+    for idx, uf in enumerate(valid_files):
+        orig_name = Path(uf.filename).name
+        safe_stem = Path(orig_name).stem
+        src_p = in_dir / f"{idx:03d}_{orig_name}"
+        dst_p = out_dir / f"{safe_stem}_MathType.docx"
+        if dst_p.exists():
+            dst_p = out_dir / f"{safe_stem}_{idx+1}_MathType.docx"
+        content = await uf.read()
+        src_p.write_bytes(content)
+        saved_pairs.append((src_p, dst_p))
+
+    with _MT_JOBS_LOCK:
+        _MT_JOBS[job_id] = {
+            "job_id": job_id,
+            "status": "queued",
+            "phase": "Đang xếp hàng xử lý...",
+            "done": 0,
+            "total": 0,
+            "file_index": 0,
+            "file_total": len(saved_pairs),
+            "current_file": Path(valid_files[0].filename).name,
+            "omml_ok": 0,
+            "latex_ok": 0,
+            "fail": 0,
+            "elapsed": 0.0,
+            "error": None,
+            "output_path": None,
+            "download_name": None,
+            "media_type": None,
+            "cancel_event": _mt_threading.Event(),
+            "created_at": _mt_time.time(),
+        }
+
+    _MATHTYPE_EXECUTOR.submit(
+        _run_mt_batch_job,
+        job_id,
+        saved_pairs,
+        work_dir,
+        convert_omml,
+        convert_latex,
+        standardize,
+        margin_preset,
+        choice_layout,
+        renumber_questions,
+    )
+
+    return {"job_id": job_id, "file_total": len(saved_pairs)}
+
+
+@app.get("/api/convert-docx-mathtype/progress/{job_id}")
+async def get_convert_docx_mathtype_progress(job_id: str):
+    """Lấy tiến độ realtime của job chuyển đổi Word -> MathType."""
+    with _MT_JOBS_LOCK:
+        job = _MT_JOBS.get(job_id)
+        if not job:
+            raise HTTPException(404, "Không tìm thấy tiến trình chuyển đổi (job_id không tồn tại hoặc đã hết hạn).")
+        total = job["total"]
+        done = job["done"]
+        pct = int(round((done / total) * 100)) if total > 0 else (100 if job["status"] == "done" else 0)
+        return {
+            "job_id": job_id,
+            "status": job["status"],
+            "phase": job["phase"],
+            "done": done,
+            "total": total,
+            "percent": min(100, max(0, pct)),
+            "file_index": job["file_index"],
+            "file_total": job["file_total"],
+            "current_file": job["current_file"],
+            "omml_ok": job["omml_ok"],
+            "latex_ok": job["latex_ok"],
+            "fail": job["fail"],
+            "elapsed": job["elapsed"],
+            "error": job["error"],
+            "download_name": job["download_name"],
+        }
+
+
+@app.post("/api/convert-docx-mathtype/cancel/{job_id}")
+async def cancel_convert_docx_mathtype(job_id: str):
+    """Hủy ngang job chuyển đổi Word -> MathType đang chạy."""
+    with _MT_JOBS_LOCK:
+        job = _MT_JOBS.get(job_id)
+        if not job:
+            return {"ok": False, "message": "Job không tồn tại."}
+        job["cancel_event"].set()
+        if job["status"] in ("queued", "running"):
+            job["phase"] = "Đang hủy..."
+    return {"ok": True}
+
+
+@app.get("/api/convert-docx-mathtype/download/{job_id}")
+async def download_convert_docx_mathtype(job_id: str):
+    """Tải về file .docx / .zip kết quả sau khi job chuyển đổi MathType hoàn tất."""
+    with _MT_JOBS_LOCK:
+        job = _MT_JOBS.get(job_id)
+        if not job:
+            raise HTTPException(404, "Không tìm thấy file kết quả (job đã hết hạn).")
+        if job["status"] != "done" or not job.get("output_path"):
+            raise HTTPException(400, f"Tiến trình chưa hoàn tất (trạng thái: {job['status']}).")
+        out_path = job["output_path"]
+        dl_name = job["download_name"]
+        media_type = job["media_type"]
+        stats_header = json.dumps({
+            "files": job["file_total"],
+            "omml_ok": job["omml_ok"],
+            "latex_ok": job["latex_ok"],
+            "fail": job["fail"],
+            "elapsed": job["elapsed"],
+        })
+
+    if not os.path.isfile(out_path):
+        raise HTTPException(404, "File kết quả không còn trên đĩa.")
+
+    return FileResponse(
+        out_path,
+        media_type=media_type,
+        filename=dl_name,
+        headers={"X-MT-Stats": stats_header, "Access-Control-Expose-Headers": "X-MT-Stats"},
+    )
+
+
+@app.post("/api/convert-docx-mathtype")
+async def convert_docx_mathtype_endpoint(
+    files: list[UploadFile] = File(...),
+    convert_omml: bool = Form(True),
+    convert_latex: bool = Form(True),
+):
+    """
+    Chuyển đổi trực tiếp 1 hoặc nhiều file Word (.docx) có sẵn (chứa Word Equation OMML
+    và/hoặc LaTeX $...$, $$...$$) sang công thức MathType 7.0 OLE trên worker thread riêng,
+    giữ nguyên 100% ảnh, bảng biểu, lề, font chữ của file gốc.
+    """
+    import time as _time
+    import zipfile as _zipfile
+    from core.mathtype_builder import is_mathtype_available, MathTypeConverter, convert_docx_to_mathtype
+
+    if not is_mathtype_available():
+        raise HTTPException(
+            400,
+            "Máy chủ hiện không tìm thấy MathType (MT6.dll 64-bit). "
+            "Tính năng Đổi Word → MathType chỉ khả dụng trên máy Windows đã cài đặt MathType 6.9/7.x."
+        )
+
+    valid_files = [f for f in files if f.filename and f.filename.lower().endswith(".docx")]
+    if not valid_files:
+        raise HTTPException(400, "Vui lòng chọn ít nhất 1 file Word (.docx)!")
+
+    batch_id = uuid.uuid4().hex[:8]
+    work_dir = TEMP_DIR / f"mt_convert_{batch_id}"
+    in_dir = work_dir / "in"
+    out_dir = work_dir / "out"
+    in_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    t0 = _time.perf_counter()
+
+    try:
+        saved_pairs = []
+        for idx, uf in enumerate(valid_files):
+            orig_name = Path(uf.filename).name
+            safe_stem = Path(orig_name).stem
+            src_p = in_dir / f"{idx:03d}_{orig_name}"
+            dst_name = f"{safe_stem}_MathType.docx"
+            dst_p = out_dir / dst_name
+            if dst_p.exists():
+                dst_p = out_dir / f"{safe_stem}_{idx+1}_MathType.docx"
+            content = await uf.read()
+            src_p.write_bytes(content)
+            saved_pairs.append((src_p, dst_p))
+
+        def _worker():
+            t_omml = 0
+            t_latex = 0
+            t_fail = 0
+            outs = []
+            with MathTypeConverter() as mt:
+                for src_p, dst_p in saved_pairs:
+                    st = convert_docx_to_mathtype(
+                        str(src_p),
+                        str(dst_p),
+                        mt,
+                        convert_omml=convert_omml,
+                        convert_latex=convert_latex,
+                    )
+                    t_omml += st["omml_ok"]
+                    t_latex += st["latex_ok"]
+                    t_fail += st["fail"]
+                    outs.append(dst_p)
+            return t_omml, t_latex, t_fail, outs
+
+        loop = asyncio.get_running_loop()
+        total_omml, total_latex, total_fail, out_paths = await loop.run_in_executor(_MATHTYPE_EXECUTOR, _worker)
+
+        elapsed = round(_time.perf_counter() - t0, 2)
+        stats_header = json.dumps({
+            "files": len(out_paths),
+            "omml_ok": total_omml,
+            "latex_ok": total_latex,
+            "fail": total_fail,
+            "elapsed": elapsed,
+        })
+
+        if len(out_paths) == 1:
+            single_out = out_paths[0]
+            return FileResponse(
+                str(single_out),
+                media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                filename=single_out.name,
+                headers={"X-MT-Stats": stats_header, "Access-Control-Expose-Headers": "X-MT-Stats"},
+            )
+
+        zip_path = work_dir / f"Word_MathType_{batch_id}.zip"
+        with _zipfile.ZipFile(str(zip_path), "w", _zipfile.ZIP_DEFLATED) as zf:
+            for p in out_paths:
+                zf.write(str(p), arcname=p.name)
+
+        return FileResponse(
+            str(zip_path),
+            media_type="application/zip",
+            filename="Word_MathType_Batch.zip",
+            headers={"X-MT-Stats": stats_header, "Access-Control-Expose-Headers": "X-MT-Stats"},
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(500, f"Lỗi chuyển đổi Word → MathType: {str(e)}")
+
+
 @app.post("/api/export-docx")
 async def export_docx(
     title: str = Form("Tài liệu Toán học"),
     pages_json: str = Form(...),  # JSON string of list of dicts: [{"page": 1, "latex": "..."}]
     session_id: str = Form(None),
-    math_format: str = Form("omml"),  # "omml" (Word native Equation) hoặc "latex" ($...$ và $$...$$)
+    math_format: str = Form("omml"),  # "omml" (Word native Equation), "mathtype" (MathType OLE), hoặc "latex" ($...$ và $$...$$)
     margin_top: float = Form(2.0),
     margin_bottom: float = Form(2.0),
     margin_left: float = Form(3.0),
     margin_right: float = Form(2.0),
     line_spacing: float = Form(1.15),
     space_after: float = Form(3.0),
+    choice_layout: str = Form("auto"),
+    renumber_questions: bool = Form(False),
 ):
-    """Xuất kết quả LaTeX sang file Word (.docx) chứa công thức native OMML hoặc văn bản LaTeX và hình ảnh tự động nhúng."""
+    """Xuất kết quả LaTeX sang file Word (.docx) chứa công thức native OMML, MathType OLE hoặc văn bản LaTeX và hình ảnh tự động nhúng."""
     try:
+        if str(math_format).lower() in ("mathtype", "mt", "ole"):
+            from core.mathtype_builder import is_mathtype_available
+            if not is_mathtype_available():
+                raise HTTPException(
+                    400,
+                    "Máy chủ hiện không tìm thấy MathType (MT6.dll 64-bit). "
+                    "Tính năng Xuất Word (MathType) chỉ khả dụng trên máy Windows đã cài đặt MathType 6.9/7.x."
+                )
+
         pages_data = json.loads(pages_json)
         if not pages_data:
             raise HTTPException(400, "Không có nội dung để xuất!")
@@ -2052,19 +2691,38 @@ async def export_docx(
         out_filename = f"math_doc_{doc_id}.docx"
         out_path = TEMP_DIR / out_filename
 
-        export_latex_to_docx(
-            pages_data,
-            str(out_path),
-            title=title,
-            session_dir=session_dir,
-            math_format=math_format,
-            margin_top=margin_top,
-            margin_bottom=margin_bottom,
-            margin_left=margin_left,
-            margin_right=margin_right,
-            line_spacing=line_spacing,
-            space_after=space_after,
-        )
+        def _do_export():
+            export_latex_to_docx(
+                pages_data,
+                str(out_path),
+                title=title,
+                session_dir=session_dir,
+                math_format=math_format,
+                margin_top=margin_top,
+                margin_bottom=margin_bottom,
+                margin_left=margin_left,
+                margin_right=margin_right,
+                line_spacing=line_spacing,
+                space_after=space_after,
+            )
+            if choice_layout != "keep" or renumber_questions:
+                from docx import Document as _DocxDoc
+                from core.docx_standardizer import standardize_docx
+                _d = _DocxDoc(str(out_path))
+                standardize_docx(
+                    _d,
+                    margin_preset="keep",
+                    choice_layout=choice_layout,
+                    renumber_questions=renumber_questions,
+                    line_spacing=line_spacing,
+                )
+                _d.save(str(out_path))
+
+        if str(math_format).lower() in ("mathtype", "mt", "ole"):
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(_MATHTYPE_EXECUTOR, _do_export)
+        else:
+            await asyncio.to_thread(_do_export)
 
         return FileResponse(
             str(out_path),

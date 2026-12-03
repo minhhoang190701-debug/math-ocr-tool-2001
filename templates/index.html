@@ -1611,6 +1611,155 @@
             transition: width 0.2s ease;
             z-index: 99996;
         }
+
+        /* ═══════════ LIGHTWEIGHT MOBILE DOCUMENT SCANNER ═══════════ */
+        .upload-grid-4 {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 1rem;
+        }
+
+        @media (max-width: 900px) {
+            .upload-grid-4 {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 520px) {
+            .upload-grid-4 {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .scanner-modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(8, 12, 22, 0.94);
+            backdrop-filter: blur(6px);
+            z-index: 10050;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 0.65rem;
+        }
+
+        .scanner-modal-box {
+            width: min(760px, 100%);
+            height: min(92vh, 860px);
+            background: var(--surface, #1e293b);
+            border: 1px solid var(--border, #334155);
+            border-radius: 16px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+        }
+
+        .scanner-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid var(--border, #334155);
+            background: rgba(15, 23, 42, 0.7);
+        }
+
+        .scanner-stage {
+            position: relative;
+            flex: 1;
+            min-height: 240px;
+            background: #0b1120;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #scannerCanvas {
+            max-width: 100%;
+            max-height: 100%;
+            touch-action: none;
+            cursor: crosshair;
+            display: block;
+        }
+
+        #scannerPreviewImg {
+            display: none;
+            max-width: 96%;
+            max-height: 96%;
+            object-fit: contain;
+            border-radius: 6px;
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+        }
+
+        .scanner-loading-overlay {
+            display: none;
+            position: absolute;
+            inset: 0;
+            background: rgba(11, 17, 32, 0.72);
+            color: #f8fafc;
+            font-weight: 600;
+            align-items: center;
+            justify-content: center;
+            z-index: 5;
+            font-size: 0.95rem;
+        }
+
+        .scanner-controls {
+            padding: 0.7rem 0.9rem;
+            border-top: 1px solid var(--border, #334155);
+            background: rgba(15, 23, 42, 0.85);
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+        }
+
+        .scanner-filter-row {
+            display: flex;
+            gap: 0.45rem;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .scan-filter-btn {
+            padding: 0.38rem 0.75rem;
+            border-radius: 999px;
+            border: 1px solid var(--border, #475569);
+            background: rgba(30, 41, 59, 0.8);
+            color: #cbd5e1;
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .scan-filter-btn.active {
+            background: #10b981;
+            border-color: #10b981;
+            color: #042f2e;
+        }
+
+        .scanner-actions-row {
+            display: flex;
+            gap: 0.55rem;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .btn-emerald {
+            background: linear-gradient(135deg, #10b981, #059669);
+            color: #ffffff;
+            border: none;
+            font-weight: 700;
+        }
+
+        .btn-emerald:hover {
+            filter: brightness(1.08);
+        }
     </style>
 </head>
 
@@ -1621,10 +1770,17 @@
                 <h1>📐 Math OCR Tool</h1>
                 <p>PDF/Ảnh → Nhận dạng Toán học → LaTeX & Trình Chiếu</p>
             </div>
-            <button class="btn btn-purple" onclick="openQuickPresentModal()"
-                style="padding:0.5rem 1.1rem; font-size:0.9rem; border-radius:30px; font-weight:700;">
-                <span style="font-size:1.15rem; margin-right:4px;">🎬</span> Trình Chiếu Slide Đề Toán
-            </button>
+            <div style="display:flex; gap:0.6rem; flex-wrap:wrap; align-items:center;">
+                <button class="btn" onclick="openMtConvertModal()" id="btnOpenMtConvert"
+                    style="padding:0.5rem 1.1rem; font-size:0.9rem; border-radius:30px; font-weight:700; background:linear-gradient(135deg, #f59e0b, #ea580c); color:white; box-shadow:0 3px 12px rgba(245,158,11,0.35);"
+                    title="Nạp trực tiếp 1 hoặc nhiều file Word (.docx) chứa OMML hoặc $..$ để đổi siêu tốc sang MathType 7.0">
+                    <span style="font-size:1.1rem; margin-right:4px;">⚡</span> Đổi Word → MathType
+                </button>
+                <button class="btn btn-purple" onclick="openQuickPresentModal()"
+                    style="padding:0.5rem 1.1rem; font-size:0.9rem; border-radius:30px; font-weight:700;">
+                    <span style="font-size:1.15rem; margin-right:4px;">🎬</span> Trình Chiếu Slide Đề Toán
+                </button>
+            </div>
         </header>
 
         <!-- Steps Navigation -->
@@ -1682,7 +1838,7 @@
         <!-- ═══════════ STEP 1: Upload & Select ═══════════ -->
         <div class="step-panel active" id="step1">
             <!-- Upload Zone -->
-            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:1rem;">
+            <div class="upload-grid-4">
                 <div class="drop-zone" id="dropPDF">
                     <div class="icon">📄</div>
                     <h3>File PDF</h3>
@@ -1695,6 +1851,12 @@
                     <p>JPG, PNG từ máy</p>
                     <input type="file" id="imgInput" accept=".jpg,.jpeg,.png,.bmp,.webp" multiple>
                 </div>
+                <div class="drop-zone" id="dropCameraScan" onclick="triggerCameraScan()"
+                    style="border-style:dashed; border-color:#10b981; background:rgba(16,185,129,0.08);">
+                    <div class="icon">📷</div>
+                    <h3 style="color:#10b981;">Chụp & Scan</h3>
+                    <p>Camera gốc điện thoại → Nắn thẳng, lọc nét, xuất PDF</p>
+                </div>
                 <div class="drop-zone" id="pasteZone"
                     style="border-style:dashed; border-color:var(--primary); background:rgba(99,102,241,0.06);">
                     <div class="icon">📋</div>
@@ -1702,6 +1864,7 @@
                     <p>Chụp màn hình (Win+Shift+S) rồi bấm <b>Ctrl+V</b> vào đây</p>
                 </div>
             </div>
+            <input type="file" id="cameraScanInput" accept="image/*" capture="environment" style="display:none;">
 
             <!-- PDF Settings -->
             <div class="settings-row" id="pdfSettings" style="display:none;">
@@ -1750,9 +1913,16 @@
                     <span style="color:var(--text-muted);"> ảnh đã chọn</span>
                 </div>
                 <div style="display:flex; gap:.5rem; align-items:center; flex-wrap:wrap;">
+                    <button class="btn btn-outline" onclick="triggerCameraScan()" title="Chụp thêm trang bằng camera gốc">📷 Chụp thêm</button>
                     <button class="btn btn-outline" onclick="selectAll()">Chọn tất cả</button>
                     <button class="btn btn-outline" onclick="deselectAll()">Bỏ chọn</button>
                     <button class="btn btn-danger-outline" onclick="removeAllImages()">Xóa tất cả</button>
+                    <button class="btn btn-emerald" id="btnSharePdf" onclick="exportOrShareScannedPdf(true)" title="Chia sẻ thẳng file PDF sang Messenger / Zalo trên điện thoại">
+                        📤 Chia sẻ PDF (Mess/Zalo)
+                    </button>
+                    <button class="btn btn-outline" id="btnDownloadPdf" onclick="exportOrShareScannedPdf(false)" title="Tải file PDF về máy">
+                        ⬇️ Tải PDF
+                    </button>
                     <button class="btn btn-purple" id="btnNext1Top" onclick="goToStep(2)" style="font-weight:700;">
                         Tiếp theo -> Chọn Prompt ➡️
                     </button>
@@ -1848,6 +2018,11 @@
                     </button>
                     <button class="btn btn-success" onclick="exportWordDoc('omml')" id="btnExportDocx">📥 Xuất file Word
                         (.docx)</button>
+                    <button class="btn" onclick="exportWordDoc('mathtype')" id="btnExportMathTypeDocx"
+                        style="background:linear-gradient(135deg, #f59e0b, #ea580c); color:white; font-weight:700; box-shadow:0 3px 12px rgba(245,158,11,0.35);"
+                        title="Xuất trực tiếp file Word chứa công thức MathType OLE (MTEF + WMF) siêu nhanh, nhấp đúp sửa được ngay bằng MathType">
+                        ⚡ Xuất Word (MathType)
+                    </button>
                     <button class="btn btn-outline" onclick="exportWordDoc('latex')" id="btnExportLatexDocx"
                         style="border-color:#10b981; color:#34d399;" title="Xuất file Word giữ nguyên công thức dạng $...$ để nạp lên Azota hoặc Web">
                         📝 Word (LaTeX $..$)
@@ -4128,11 +4303,13 @@
             }
 
             const isLatex = (mathFormat === 'latex');
-            const btn = document.getElementById(isLatex ? 'btnExportLatexDocx' : 'btnExportDocx');
+            const isMathType = (mathFormat === 'mathtype');
+            const btnId = isMathType ? 'btnExportMathTypeDocx' : (isLatex ? 'btnExportLatexDocx' : 'btnExportDocx');
+            const btn = document.getElementById(btnId);
             const origText = btn ? btn.textContent : '';
             if (btn) {
                 btn.disabled = true;
-                btn.textContent = '⏳ Đang tạo...';
+                btn.textContent = isMathType ? '⚡ Đang tạo MathType...' : '⏳ Đang tạo...';
             }
 
             const pagesData = validResults.map(r => ({
@@ -4140,8 +4317,9 @@
                 latex: r.latex
             }));
 
+            const docTitle = isMathType ? 'De_thi_Toan_MathType' : (isLatex ? 'De_thi_Toan_LaTeX' : 'Tai_lieu_Toan_hoc');
             const formData = new FormData();
-            formData.append('title', isLatex ? 'De_thi_Toan_LaTeX' : 'Tai_lieu_Toan_hoc');
+            formData.append('title', docTitle);
             formData.append('pages_json', JSON.stringify(pagesData));
             formData.append('math_format', mathFormat);
             formData.append('margin_top', document.getElementById('wpMarginTop')?.value || '2');
@@ -4167,12 +4345,13 @@
                 const url = window.URL.createObjectURL(blob);
                 const a = document.createElement('a');
                 a.href = url;
-                a.download = isLatex ? 'De_thi_Toan_LaTeX.docx' : 'Tai_lieu_Toan_hoc.docx';
+                a.download = `${docTitle}.docx`;
                 document.body.appendChild(a);
                 a.click();
                 a.remove();
                 window.URL.revokeObjectURL(url);
-                showToast(`✅ Đã tải file Word (${isLatex ? 'Dạng LaTeX $...$' : 'Native OMML'}) thành công!`);
+                const fmtLabel = isMathType ? 'MathType OLE' : (isLatex ? 'Dạng LaTeX $...$' : 'Native OMML');
+                showToast(`✅ Đã tải file Word (${fmtLabel}) thành công!`);
             } catch (err) {
                 alert('Lỗi xuất Word: ' + err.message);
             } finally {
@@ -7571,7 +7750,932 @@ $\int (2x + \sin x) dx = x^2 - \cos x + C$. Chọn B.`;
             });
         }
 
+        // ═══════════════════════════════════════════
+        // ⚡ ĐỔI WORD (.DOCX) -> MATHTYPE 7.0 OLE (OMML & $..$)
+        // ═══════════════════════════════════════════
+        let mtSelectedFiles = [];
+        let mtActiveJobId = null;
+        let mtCancelledByUser = false;
+
+        function openMtConvertModal() {
+            const modal = document.getElementById('mtConvertModal');
+            if (!modal) return;
+            modal.style.display = 'flex';
+            const statusEl = document.getElementById('mtConvertStatus');
+            if (statusEl && !mtActiveJobId) statusEl.style.display = 'none';
+            const progWrap = document.getElementById('mtConvertProgressWrap');
+            if (progWrap && !mtActiveJobId) progWrap.style.display = 'none';
+        }
+
+        function closeMtConvertModal() {
+            if (mtActiveJobId) {
+                if (!confirm('Đang chuyển đổi MathType. Bạn có muốn hủy tiến trình đang chạy và đóng cửa sổ không?')) {
+                    return;
+                }
+                cancelMtDocxConvert();
+            }
+            const modal = document.getElementById('mtConvertModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function handleMtFilesPicked(fileList) {
+            const arr = Array.from(fileList || []).filter(f => f.name.toLowerCase().endsWith('.docx'));
+            if (!arr.length) {
+                alert('Vui lòng chọn file Word định dạng .docx!');
+                return;
+            }
+            mtSelectedFiles = arr;
+            renderMtFileList();
+        }
+
+        function renderMtFileList() {
+            const listEl = document.getElementById('mtFileList');
+            const btnRun = document.getElementById('btnRunMtConvert');
+            if (!listEl || !btnRun) return;
+            if (!mtSelectedFiles.length) {
+                listEl.innerHTML = '<div style="color:var(--text-muted); font-size:0.86rem; text-align:center;">Chưa chọn file .docx nào</div>';
+                btnRun.disabled = true;
+                return;
+            }
+            listEl.innerHTML = mtSelectedFiles.map((f, i) => `
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:0.4rem 0.65rem; background:rgba(255,255,255,0.04); border:1px solid var(--border); border-radius:8px; font-size:0.86rem;">
+                    <span>📄 <b>${escapeHtml(f.name)}</b> <span style="color:var(--text-muted);">(${(f.size / 1024).toFixed(1)} KB)</span></span>
+                    <button type="button" onclick="removeMtFile(${i})" style="background:none; border:none; color:#f87171; cursor:pointer; font-weight:700;">✕</button>
+                </div>
+            `).join('');
+            btnRun.disabled = false;
+        }
+
+        function removeMtFile(idx) {
+            if (mtActiveJobId) return;
+            mtSelectedFiles.splice(idx, 1);
+            const inp = document.getElementById('mtDocxInput');
+            if (inp) inp.value = '';
+            renderMtFileList();
+        }
+
+        async function cancelMtDocxConvert() {
+            if (!mtActiveJobId) return;
+            mtCancelledByUser = true;
+            const btnCancel = document.getElementById('btnCancelMtConvert');
+            if (btnCancel) {
+                btnCancel.disabled = true;
+                btnCancel.textContent = '⏳ Đang hủy...';
+            }
+            try {
+                await fetch(`/api/convert-docx-mathtype/cancel/${mtActiveJobId}`, { method: 'POST' });
+            } catch (_) {}
+        }
+
+        async function runMtDocxConvert() {
+            if (!mtSelectedFiles.length || mtActiveJobId) return;
+            const btnRun = document.getElementById('btnRunMtConvert');
+            const btnCancel = document.getElementById('btnCancelMtConvert');
+            const statusEl = document.getElementById('mtConvertStatus');
+            const progWrap = document.getElementById('mtConvertProgressWrap');
+            const progBar = document.getElementById('mtProgressBar');
+            const progLabel = document.getElementById('mtProgressLabel');
+            const progPct = document.getElementById('mtProgressPct');
+            const convOmml = document.getElementById('chkMtOmml')?.checked ?? true;
+            const convLatex = document.getElementById('chkMtLatex')?.checked ?? true;
+
+            if (!convOmml && !convLatex) {
+                alert('Hãy bật ít nhất 1 tùy chọn (OMML hoặc LaTeX $..$)!');
+                return;
+            }
+
+            const origLabel = btnRun.textContent;
+            mtCancelledByUser = false;
+            btnRun.disabled = true;
+            btnRun.textContent = '⚡ Đang chuyển sang MathType...';
+            if (btnCancel) {
+                btnCancel.style.display = 'inline-flex';
+                btnCancel.disabled = false;
+                btnCancel.textContent = '⛔ Hủy';
+            }
+            if (progWrap) progWrap.style.display = 'block';
+            if (progBar) progBar.style.width = '4%';
+            if (progPct) progPct.textContent = '0%';
+            if (progLabel) progLabel.textContent = `⏳ Đang tải ${mtSelectedFiles.length} file .docx lên máy chủ...`;
+            statusEl.style.display = 'none';
+
+            const formData = new FormData();
+            mtSelectedFiles.forEach(f => formData.append('files', f));
+            formData.append('convert_omml', convOmml ? 'true' : 'false');
+            formData.append('convert_latex', convLatex ? 'true' : 'false');
+            formData.append('standardize', (document.getElementById('chkMtStandardize')?.checked ?? true) ? 'true' : 'false');
+            formData.append('margin_preset', document.getElementById('selMtMargin')?.value || 'compact');
+            formData.append('choice_layout', document.getElementById('selMtChoiceLayout')?.value || 'auto');
+            formData.append('renumber_questions', (document.getElementById('chkMtRenumber')?.checked ?? false) ? 'true' : 'false');
+
+            try {
+                const startRes = await fetch('/api/convert-docx-mathtype/start', {
+                    method: 'POST',
+                    body: formData
+                });
+                if (!startRes.ok) {
+                    let msg = 'Không thể khởi tạo tiến trình chuyển đổi MathType';
+                    try { const j = await startRes.json(); msg = j.detail || msg; } catch (_) {}
+                    throw new Error(msg);
+                }
+                const { job_id } = await startRes.json();
+                mtActiveJobId = job_id;
+
+                const STALL_TIMEOUT_MS = 60000;
+                const MAX_TOTAL_MS = 300000;
+                const startedAt = Date.now();
+                let lastChangeAt = Date.now();
+                let lastSignature = '';
+                let finalProg = null;
+
+                while (true) {
+                    await new Promise(r => setTimeout(r, 250));
+                    const pRes = await fetch(`/api/convert-docx-mathtype/progress/${job_id}`);
+                    if (!pRes.ok) {
+                        let msg = 'Mất kết nối tiến trình chuyển đổi';
+                        try { const j = await pRes.json(); msg = j.detail || msg; } catch (_) {}
+                        throw new Error(msg);
+                    }
+                    const p = await pRes.json();
+                    const sig = `${p.status}|${p.phase}|${p.done}|${p.total}`;
+                    if (sig !== lastSignature) {
+                        lastSignature = sig;
+                        lastChangeAt = Date.now();
+                    }
+
+                    const pct = p.percent || 0;
+                    if (progBar) progBar.style.width = `${Math.max(4, pct)}%`;
+                    if (progPct) progPct.textContent = `${pct}%`;
+                    if (progLabel) {
+                        if (p.total > 0) {
+                            const fileTag = p.file_total > 1 ? ` • File ${p.file_index || 1}/${p.file_total}` : '';
+                            progLabel.textContent = `⚡ Đang chuyển: ${p.done} / ${p.total} công thức (${pct}%)${fileTag} — ${p.elapsed.toFixed(1)}s`;
+                        } else {
+                            progLabel.textContent = `⏳ ${p.phase || 'Đang xử lý...'} (${p.elapsed.toFixed(1)}s)`;
+                        }
+                    }
+
+                    if (p.status === 'done') {
+                        finalProg = p;
+                        break;
+                    }
+                    if (p.status === 'cancelled') {
+                        statusEl.style.display = 'block';
+                        statusEl.style.background = 'rgba(245, 158, 11, 0.14)';
+                        statusEl.style.borderColor = '#f59e0b';
+                        statusEl.style.color = '#fbbf24';
+                        statusEl.innerHTML = `⛔ Đã hủy chuyển đổi theo yêu cầu (đã xử lý ${p.done}/${p.total} công thức).`;
+                        return;
+                    }
+                    if (p.status === 'error') {
+                        throw new Error(p.error || 'Lỗi chuyển đổi sang MathType');
+                    }
+
+                    const now = Date.now();
+                    if (!mtCancelledByUser && (now - lastChangeAt > STALL_TIMEOUT_MS || now - startedAt > MAX_TOTAL_MS)) {
+                        await fetch(`/api/convert-docx-mathtype/cancel/${job_id}`, { method: 'POST' }).catch(() => {});
+                        throw new Error('Quá thời gian chờ phản hồi từ MathType 7.0 (timeout). Hãy kiểm tra xem có hộp thoại MathType nào đang mở trên màn hình Windows không và thử lại.');
+                    }
+                }
+
+                if (progLabel) progLabel.textContent = '📥 Đang tải file kết quả về máy...';
+                const dlRes = await fetch(`/api/convert-docx-mathtype/download/${job_id}`);
+                if (!dlRes.ok) {
+                    let msg = 'Không thể tải file kết quả';
+                    try { const j = await dlRes.json(); msg = j.detail || msg; } catch (_) {}
+                    throw new Error(msg);
+                }
+
+                const blob = await dlRes.blob();
+                const dlName = (finalProg && finalProg.download_name) || (
+                    mtSelectedFiles.length === 1
+                        ? mtSelectedFiles[0].name.replace(/\.docx$/i, '_MathType.docx')
+                        : 'Word_MathType_Batch.zip'
+                );
+
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = dlName;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+
+                if (progBar) progBar.style.width = '100%';
+                if (progPct) progPct.textContent = '100%';
+                if (progLabel) progLabel.textContent = '✅ Hoàn tất chuyển đổi!';
+
+                statusEl.style.display = 'block';
+                statusEl.style.background = 'rgba(16, 185, 129, 0.14)';
+                statusEl.style.borderColor = '#10b981';
+                statusEl.style.color = '#34d399';
+                if (finalProg) {
+                    const totalEq = (finalProg.omml_ok || 0) + (finalProg.latex_ok || 0);
+                    statusEl.innerHTML = `✅ Hoàn tất <b>${finalProg.file_total} file</b> trong <b>${finalProg.elapsed}s</b> — Đã đổi <b>${totalEq} công thức</b> (${finalProg.omml_ok} OMML + ${finalProg.latex_ok} LaTeX${finalProg.fail ? `, ${finalProg.fail} giữ nguyên` : ''}) → Đã tải về <b>${escapeHtml(dlName)}</b>!`;
+                } else {
+                    statusEl.innerHTML = `✅ Chuyển đổi thành công! Đã tải về <b>${escapeHtml(dlName)}</b>.`;
+                }
+                showToast(`⚡ Đã chuyển sang MathType thành công (${dlName})!`);
+            } catch (err) {
+                statusEl.style.display = 'block';
+                statusEl.style.background = 'rgba(239, 68, 68, 0.14)';
+                statusEl.style.borderColor = '#ef4444';
+                statusEl.style.color = '#f87171';
+                statusEl.innerHTML = `❌ ${escapeHtml(err.message)}`;
+            } finally {
+                mtActiveJobId = null;
+                mtCancelledByUser = false;
+                btnRun.disabled = !mtSelectedFiles.length;
+                btnRun.textContent = origLabel;
+                if (btnCancel) {
+                    btnCancel.style.display = 'none';
+                    btnCancel.disabled = false;
+                    btnCancel.textContent = '⛔ Hủy';
+                }
+            }
+        }
+
+        // ═══════════ LIGHTWEIGHT MOBILE DOCUMENT SCANNER LOGIC ═══════════
+        const scannerState = {
+            rawFilename: null,
+            imgObj: null,
+            corners: [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]],
+            mode: 'magic',
+            rotation: 0,
+            previewMode: false,
+            previewUrl: null,
+            activeCorner: -1,
+            drawRect: { x: 0, y: 0, w: 1, h: 1 }
+        };
+        let pendingSharePdfFile = null;
+
+        const cameraScanInputEl = document.getElementById('cameraScanInput');
+        if (cameraScanInputEl) {
+            cameraScanInputEl.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                    handleCameraScanFile(e.target.files[0]);
+                }
+            });
+        }
+
+        function triggerCameraScan() {
+            const inp = document.getElementById('cameraScanInput');
+            if (!inp) return;
+            inp.value = '';
+            inp.click();
+        }
+
+        function setScannerLoading(visible, text) {
+            const ov = document.getElementById('scannerLoading');
+            if (!ov) return;
+            ov.style.display = visible ? 'flex' : 'none';
+            if (text) ov.textContent = text;
+        }
+
+        async function handleCameraScanFile(file) {
+            const modal = document.getElementById('scannerModal');
+            if (!modal) return;
+            initScannerCanvasPointerEvents();
+
+            modal.style.display = 'flex';
+            scannerState.previewMode = false;
+            scannerState.rotation = 0;
+            scannerState.mode = 'magic';
+            updateScannerModeUI();
+            updateScannerPreviewToggleUI();
+            setScannerLoading(true, '🔍 Đang nhận diện 4 góc tờ giấy...');
+
+            const formData = new FormData();
+            formData.append('file', file);
+            if (sessionId) formData.append('session_id', sessionId);
+
+            try {
+                const res = await fetch('/api/scanner/detect-corners', { method: 'POST', body: formData });
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    throw new Error(errData.detail || 'Không thể tải ảnh chụp!');
+                }
+                const data = await res.json();
+                sessionId = data.session_id;
+                scannerState.rawFilename = data.raw_filename;
+                scannerState.corners = data.corners || [[0.06, 0.06], [0.94, 0.06], [0.94, 0.94], [0.06, 0.94]];
+
+                const img = new Image();
+                img.onload = () => {
+                    scannerState.imgObj = img;
+                    setScannerLoading(false);
+                    requestAnimationFrame(drawScannerCanvas);
+                };
+                img.onerror = () => {
+                    setScannerLoading(false);
+                    closeScannerModal();
+                    showError('Không thể hiển thị ảnh chụp!');
+                };
+                img.src = data.preview_url;
+            } catch (err) {
+                setScannerLoading(false);
+                closeScannerModal();
+                showError(err.message);
+            }
+        }
+
+        function closeScannerModal() {
+            const modal = document.getElementById('scannerModal');
+            if (modal) modal.style.display = 'none';
+            if (scannerState.previewUrl) {
+                URL.revokeObjectURL(scannerState.previewUrl);
+                scannerState.previewUrl = null;
+            }
+            const inp = document.getElementById('cameraScanInput');
+            if (inp) inp.value = '';
+        }
+
+        function drawScannerCanvas() {
+            const canvas = document.getElementById('scannerCanvas');
+            const stage = document.getElementById('scannerStage');
+            const img = scannerState.imgObj;
+            if (!canvas || !stage || !img) return;
+
+            const stageW = Math.max(260, stage.clientWidth - 12);
+            const stageH = Math.max(220, stage.clientHeight - 12);
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            const scale = Math.min(stageW / img.width, stageH / img.height);
+            const drawW = Math.round(img.width * scale);
+            const drawH = Math.round(img.height * scale);
+
+            canvas.style.width = drawW + 'px';
+            canvas.style.height = drawH + 'px';
+            canvas.width = Math.round(drawW * dpr);
+            canvas.height = Math.round(drawH * dpr);
+
+            scannerState.drawRect = { x: 0, y: 0, w: drawW, h: drawH };
+
+            const ctx = canvas.getContext('2d');
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, drawW, drawH);
+
+            // 1. Vẽ ảnh gốc
+            ctx.drawImage(img, 0, 0, drawW, drawH);
+
+            // Tọa độ 4 góc trên canvas
+            const pts = scannerState.corners.map(p => ({ x: p[0] * drawW, y: p[1] * drawH }));
+
+            // 2. Lớp tối bên ngoài vùng chọn
+            ctx.save();
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+            ctx.beginPath();
+            ctx.rect(0, 0, drawW, drawH);
+            ctx.moveTo(pts[0].x, pts[0].y);
+            ctx.lineTo(pts[3].x, pts[3].y);
+            ctx.lineTo(pts[2].x, pts[2].y);
+            ctx.lineTo(pts[1].x, pts[1].y);
+            ctx.closePath();
+            ctx.fill('evenodd');
+            ctx.restore();
+
+            // 3. Viền tứ giác xanh ngọc
+            ctx.strokeStyle = '#10b981';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+            ctx.closePath();
+            ctx.stroke();
+
+            // 4. 4 nút kéo góc to dễ chạm bằng ngón tay
+            pts.forEach((pt, idx) => {
+                const isActive = idx === scannerState.activeCorner;
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, isActive ? 15 : 12, 0, Math.PI * 2);
+                ctx.fillStyle = isActive ? 'rgba(16, 185, 129, 0.95)' : 'rgba(16, 185, 129, 0.35)';
+                ctx.fill();
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = '#ffffff';
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, 3.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.fill();
+            });
+
+            // 5. Kính lúp phóng đại góc khi đang kéo bằng ngón tay
+            if (scannerState.activeCorner >= 0) {
+                const pt = pts[scannerState.activeCorner];
+                const loupeR = 46;
+                const placeRight = pt.x < drawW * 0.5;
+                const cx = placeRight ? drawW - loupeR - 12 : loupeR + 12;
+                const cy = loupeR + 12;
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(cx, cy, loupeR, 0, Math.PI * 2);
+                ctx.clip();
+
+                const zoom = 2.2;
+                const srcX = (pt.x / drawW) * img.width;
+                const srcY = (pt.y / drawH) * img.height;
+                const sampleW = (loupeR * 2) / (scale * zoom);
+                const sampleH = (loupeR * 2) / (scale * zoom);
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(cx - loupeR, cy - loupeR, loupeR * 2, loupeR * 2);
+                ctx.drawImage(
+                    img,
+                    srcX - sampleW / 2, srcY - sampleH / 2, sampleW, sampleH,
+                    cx - loupeR, cy - loupeR, loupeR * 2, loupeR * 2
+                );
+
+                // Tâm chữ thập căn chuẩn mép giấy
+                ctx.strokeStyle = '#10b981';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(cx - 12, cy); ctx.lineTo(cx + 12, cy);
+                ctx.moveTo(cx, cy - 12); ctx.lineTo(cx, cy + 12);
+                ctx.stroke();
+                ctx.restore();
+
+                ctx.beginPath();
+                ctx.arc(cx, cy, loupeR, 0, Math.PI * 2);
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = '#10b981';
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+
+        function initScannerCanvasPointerEvents() {
+            const canvas = document.getElementById('scannerCanvas');
+            if (!canvas || canvas.dataset.bound === '1') return;
+            canvas.dataset.bound = '1';
+
+            const getLocalPos = (e) => {
+                const rect = canvas.getBoundingClientRect();
+                return {
+                    x: Math.max(0, Math.min(rect.width, e.clientX - rect.left)),
+                    y: Math.max(0, Math.min(rect.height, e.clientY - rect.top)),
+                    w: Math.max(1, rect.width),
+                    h: Math.max(1, rect.height)
+                };
+            };
+
+            canvas.addEventListener('pointerdown', (e) => {
+                if (scannerState.previewMode || !scannerState.imgObj) return;
+                const pos = getLocalPos(e);
+                let bestIdx = -1;
+                let bestDist = 42; // vùng chạm rộng cho ngón tay
+                scannerState.corners.forEach((p, idx) => {
+                    const dx = p[0] * pos.w - pos.x;
+                    const dy = p[1] * pos.h - pos.y;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        bestIdx = idx;
+                    }
+                });
+                if (bestIdx >= 0) {
+                    scannerState.activeCorner = bestIdx;
+                    canvas.setPointerCapture(e.pointerId);
+                    drawScannerCanvas();
+                }
+            });
+
+            canvas.addEventListener('pointermove', (e) => {
+                if (scannerState.activeCorner < 0) return;
+                const pos = getLocalPos(e);
+                scannerState.corners[scannerState.activeCorner] = [
+                    Math.max(0.005, Math.min(0.995, pos.x / pos.w)),
+                    Math.max(0.005, Math.min(0.995, pos.y / pos.h))
+                ];
+                drawScannerCanvas();
+            });
+
+            const endDrag = () => {
+                if (scannerState.activeCorner >= 0) {
+                    scannerState.activeCorner = -1;
+                    drawScannerCanvas();
+                }
+            };
+            canvas.addEventListener('pointerup', endDrag);
+            canvas.addEventListener('pointercancel', endDrag);
+        }
+
+        window.addEventListener('resize', () => {
+            const modal = document.getElementById('scannerModal');
+            if (modal && modal.style.display === 'flex' && !scannerState.previewMode) {
+                drawScannerCanvas();
+            }
+        });
+
+        function updateScannerModeUI() {
+            document.querySelectorAll('.scan-filter-btn[data-mode]').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.mode === scannerState.mode);
+            });
+            const rotBtn = document.getElementById('btnScannerRotate');
+            if (rotBtn) {
+                rotBtn.textContent = scannerState.rotation ? `🔄 Xoay (${scannerState.rotation}°)` : '🔄 Xoay 90°';
+            }
+        }
+
+        function updateScannerPreviewToggleUI() {
+            const canvas = document.getElementById('scannerCanvas');
+            const previewImg = document.getElementById('scannerPreviewImg');
+            const btn = document.getElementById('btnScannerPreview');
+            if (scannerState.previewMode) {
+                if (canvas) canvas.style.display = 'none';
+                if (previewImg) previewImg.style.display = 'block';
+                if (btn) btn.textContent = '✏️ Chỉnh 4 góc';
+            } else {
+                if (canvas) canvas.style.display = 'block';
+                if (previewImg) previewImg.style.display = 'none';
+                if (btn) btn.textContent = '👁️ Xem thử';
+            }
+        }
+
+        function setScannerMode(mode) {
+            scannerState.mode = mode;
+            updateScannerModeUI();
+            if (scannerState.previewMode) {
+                refreshScannerPreview();
+            }
+        }
+
+        function rotateScanner() {
+            scannerState.rotation = (scannerState.rotation + 90) % 360;
+            updateScannerModeUI();
+            if (scannerState.previewMode) {
+                refreshScannerPreview();
+            } else {
+                showToast(`🔄 Đã đặt góc xoay ${scannerState.rotation}° (áp dụng khi xem thử / lưu)`);
+            }
+        }
+
+        function resetScannerCorners() {
+            scannerState.corners = [[0.01, 0.01], [0.99, 0.01], [0.99, 0.99], [0.01, 0.99]];
+            if (scannerState.previewMode) {
+                scannerState.previewMode = false;
+                updateScannerPreviewToggleUI();
+            }
+            requestAnimationFrame(drawScannerCanvas);
+        }
+
+        async function refreshScannerPreview() {
+            if (!sessionId || !scannerState.rawFilename) return;
+            setScannerLoading(true, '✨ Đang nắn phẳng & lọc màu...');
+            try {
+                const res = await fetch('/api/scanner/process', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        session_id: sessionId,
+                        raw_filename: scannerState.rawFilename,
+                        corners: scannerState.corners,
+                        mode: scannerState.mode,
+                        rotation: scannerState.rotation,
+                        preview_only: true
+                    })
+                });
+                if (!res.ok) throw new Error('Không thể tạo ảnh xem trước!');
+                const blob = await res.blob();
+                if (scannerState.previewUrl) URL.revokeObjectURL(scannerState.previewUrl);
+                scannerState.previewUrl = URL.createObjectURL(blob);
+                const previewImg = document.getElementById('scannerPreviewImg');
+                if (previewImg) previewImg.src = scannerState.previewUrl;
+                scannerState.previewMode = true;
+                updateScannerPreviewToggleUI();
+            } catch (err) {
+                showError(err.message);
+            } finally {
+                setScannerLoading(false);
+            }
+        }
+
+        function toggleScannerPreview() {
+            if (scannerState.previewMode) {
+                scannerState.previewMode = false;
+                updateScannerPreviewToggleUI();
+                requestAnimationFrame(drawScannerCanvas);
+            } else {
+                refreshScannerPreview();
+            }
+        }
+
+        async function saveScannedPage(captureNext) {
+            if (!sessionId || !scannerState.rawFilename) return;
+            setScannerLoading(true, '💾 Đang xử lý & lưu trang scan...');
+            try {
+                const res = await fetch('/api/scanner/process', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        session_id: sessionId,
+                        raw_filename: scannerState.rawFilename,
+                        corners: scannerState.corners,
+                        mode: scannerState.mode,
+                        rotation: scannerState.rotation,
+                        preview_only: false
+                    })
+                });
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    throw new Error(errData.detail || 'Lỗi lưu ảnh scan!');
+                }
+                const data = await res.json();
+                sessionId = data.session_id;
+                allImages.push({ ...data.image, selected: true });
+                renderImageGrid();
+                setScannerLoading(false);
+                closeScannerModal();
+                showToast(`✅ Đã lưu Trang ${allImages.length} sắc nét!`);
+
+                if (captureNext) {
+                    setTimeout(() => triggerCameraScan(), 180);
+                }
+            } catch (err) {
+                setScannerLoading(false);
+                showError(err.message);
+            }
+        }
+
+        function triggerBlobDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+        }
+
+        function openPdfShareReadyModal(file, pageCount) {
+            pendingSharePdfFile = file;
+            const modal = document.getElementById('pdfShareReadyModal');
+            const info = document.getElementById('pdfShareReadyInfo');
+            if (info) info.textContent = `${file.name} (${pageCount} trang)`;
+            if (modal) modal.style.display = 'flex';
+        }
+
+        function closePdfShareReadyModal() {
+            const modal = document.getElementById('pdfShareReadyModal');
+            if (modal) modal.style.display = 'none';
+            pendingSharePdfFile = null;
+        }
+
+        async function sharePendingPdfNow() {
+            if (!pendingSharePdfFile) return;
+            const file = pendingSharePdfFile;
+            try {
+                if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                    await navigator.share({
+                        files: [file],
+                        title: 'Tài liệu Scan PDF'
+                    });
+                    closePdfShareReadyModal();
+                    showToast('✅ Đã mở chia sẻ PDF!');
+                    return;
+                }
+            } catch (err) {
+                if (err && err.name === 'AbortError') {
+                    closePdfShareReadyModal();
+                    return;
+                }
+            }
+            triggerBlobDownload(file, file.name);
+            closePdfShareReadyModal();
+            showToast('⬇️ Trình duyệt không hỗ trợ chia sẻ trực tiếp — đã tải PDF về máy!');
+        }
+
+        function downloadPendingPdfNow() {
+            if (!pendingSharePdfFile) return;
+            triggerBlobDownload(pendingSharePdfFile, pendingSharePdfFile.name);
+            closePdfShareReadyModal();
+            showToast('⬇️ Đã tải file PDF về máy!');
+        }
+
+        async function exportOrShareScannedPdf(wantShare) {
+            const selected = allImages.filter(img => img.selected);
+            const targetImages = selected.length > 0 ? selected : allImages;
+            if (!sessionId || targetImages.length === 0) {
+                showError('Chưa có trang ảnh nào để xuất PDF!');
+                return;
+            }
+
+            const now = new Date();
+            const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+            const pdfTitle = `Scan_${stamp}`;
+            const pdfFilename = `${pdfTitle}.pdf`;
+
+            showProgress(`📄 Đang ghép ${targetImages.length} trang thành file PDF...`, 60);
+            try {
+                const res = await fetch('/api/scanner/export-pdf', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        session_id: sessionId,
+                        filenames: targetImages.map(img => img.filename),
+                        title: pdfTitle
+                    })
+                });
+                if (!res.ok) {
+                    const errData = await res.json().catch(() => ({}));
+                    throw new Error(errData.detail || 'Lỗi xuất file PDF!');
+                }
+                const pdfBlob = await res.blob();
+                hideProgress();
+
+                const pdfFile = new File([pdfBlob], pdfFilename, { type: 'application/pdf' });
+                const canNativeShare = wantShare && typeof navigator.canShare === 'function' && navigator.canShare({ files: [pdfFile] });
+
+                if (canNativeShare) {
+                    try {
+                        await navigator.share({
+                            files: [pdfFile],
+                            title: 'Tài liệu Scan PDF'
+                        });
+                        showToast('✅ Đã chia sẻ file PDF!');
+                    } catch (shareErr) {
+                        if (shareErr && shareErr.name === 'AbortError') return;
+                        // Trên iOS Safari đôi khi cần 1 cú chạm trực tiếp sau khi fetch xong
+                        openPdfShareReadyModal(pdfFile, targetImages.length);
+                    }
+                } else {
+                    triggerBlobDownload(pdfBlob, pdfFilename);
+                    if (wantShare) {
+                        showToast('⬇️ Máy tính / trình duyệt này không có bảng Share file — đã tải PDF về máy!');
+                    } else {
+                        showToast(`⬇️ Đã tải ${pdfFilename} (${targetImages.length} trang)!`);
+                    }
+                }
+            } catch (err) {
+                hideProgress();
+                showError(err.message);
+            }
+        }
+
+        // Gắn sự kiện kéo 4 góc khi DOM đã sẵn sàng
+        document.addEventListener('DOMContentLoaded', initScannerCanvasPointerEvents);
+
     </script>
+
+    <!-- ⚡ Modal Đổi Word (.docx) -> MathType 7.0 OLE (OMML & LaTeX) -->
+    <div id="mtConvertModal" onclick="if(event.target===this) closeMtConvertModal()"
+        style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.68); backdrop-filter:blur(4px); z-index:9999; align-items:center; justify-content:center; padding:1rem;">
+        <div style="background:var(--surface); border:1px solid var(--border); border-radius:16px; width:min(580px, 96vw); padding:1.4rem 1.5rem; box-shadow:0 20px 60px rgba(0,0,0,0.45);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
+                <h3 style="margin:0; font-size:1.15rem; display:flex; align-items:center; gap:0.45rem;">
+                    <span>⚡</span> Đổi Word (.docx) → MathType 7.0 Siêu Tốc
+                </h3>
+                <button type="button" onclick="closeMtConvertModal()"
+                    style="background:none; border:none; color:var(--text-muted); font-size:1.3rem; cursor:pointer;">✕</button>
+            </div>
+            <p style="margin:0 0 1rem; font-size:0.86rem; color:var(--text-muted); line-height:1.45;">
+                Chọn <b>1 hoặc nhiều file .docx</b> có sẵn trên máy. Hệ thống tự động đổi toàn bộ <b>Word Equation (OMML)</b> và <b>LaTeX ($..$, $$..$$)</b> sang <b>MathType 7.0 OLE</b> trong 2–5 giây, giữ nguyên 100% ảnh, bảng biểu, lề và định dạng gốc.
+            </p>
+
+            <div id="mtDropZone"
+                onclick="document.getElementById('mtDocxInput').click()"
+                ondragover="event.preventDefault(); this.style.borderColor='#f59e0b'; this.style.background='rgba(245,158,11,0.08)';"
+                ondragleave="this.style.borderColor='var(--border)'; this.style.background='transparent';"
+                ondrop="event.preventDefault(); this.style.borderColor='var(--border)'; this.style.background='transparent'; handleMtFilesPicked(event.dataTransfer.files);"
+                style="border:2px dashed var(--border); border-radius:12px; padding:1.4rem 1rem; text-align:center; cursor:pointer; transition:all 0.2s; margin-bottom:0.9rem;">
+                <div style="font-size:2rem; margin-bottom:0.35rem;">📂</div>
+                <div style="font-weight:700; font-size:0.95rem;">Bấm để chọn hoặc kéo thả file Word (.docx) vào đây</div>
+                <div style="font-size:0.8rem; color:var(--text-muted); margin-top:0.25rem;">Hỗ trợ chọn nhiều file cùng lúc (tự đóng gói .zip tải về)</div>
+                <input type="file" id="mtDocxInput" accept=".docx" multiple style="display:none;" onchange="handleMtFilesPicked(this.files)">
+            </div>
+
+            <div style="display:flex; gap:1.2rem; flex-wrap:wrap; margin-bottom:0.75rem; font-size:0.88rem;">
+                <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                    <input type="checkbox" id="chkMtOmml" checked> Đổi Word Equation (OMML) → MathType
+                </label>
+                <label style="display:flex; align-items:center; gap:0.4rem; cursor:pointer;">
+                    <input type="checkbox" id="chkMtLatex" checked> Đổi LaTeX ($..$, $$..$$) → MathType
+                </label>
+            </div>
+
+            <div style="padding:0.75rem 0.9rem; border-radius:10px; background:rgba(99, 102, 241, 0.08); border:1px solid rgba(99, 102, 241, 0.3); margin-bottom:0.9rem;">
+                <label style="display:flex; align-items:center; gap:0.45rem; cursor:pointer; font-size:0.88rem; font-weight:700; color:#a5b4fc; margin-bottom:0.6rem;">
+                    <input type="checkbox" id="chkMtStandardize" checked onchange="const b=document.getElementById('mtStdOptionsBox'); if(b){b.style.opacity=this.checked?'1':'0.45'; b.style.pointerEvents=this.checked?'auto':'none';}">
+                    ✨ Tự động chuẩn hóa đẹp đề thi (A4, Times New Roman 12pt, in đậm Câu/A-D, căn ảnh)
+                </label>
+                <div id="mtStdOptionsBox" style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem; font-size:0.82rem;">
+                    <div>
+                        <label style="display:block; color:var(--text-muted); margin-bottom:0.25rem;">📐 Lề trang A4</label>
+                        <select id="selMtMargin" style="width:100%; padding:0.4rem 0.5rem; border-radius:8px; background:var(--bg); color:var(--text); border:1px solid var(--border); font-size:0.82rem;">
+                            <option value="compact" selected>📄 Đề thi gọn giấy (1.5 - 1.5 - 2.0 - 1.5 cm)</option>
+                            <option value="nd30">📋 Chuẩn NĐ30 (2.0 - 2.0 - 3.0 - 2.0 cm)</option>
+                            <option value="keep">Giữ nguyên lề gốc</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display:block; color:var(--text-muted); margin-bottom:0.25rem;">📊 Bố cục đáp án A. B. C. D.</label>
+                        <select id="selMtChoiceLayout" style="width:100%; padding:0.4rem 0.5rem; border-radius:8px; background:var(--bg); color:var(--text); border:1px solid var(--border); font-size:0.82rem;">
+                            <option value="auto" selected>✨ Tự động (Ngắn 1 hàng / Vừa 2×2 / Dài 4 dòng)</option>
+                            <option value="4col">4 phương án trên 1 hàng</option>
+                            <option value="2x2">2 cột × 2 hàng (2×2)</option>
+                            <option value="4row">4 dòng dọc thẳng lề</option>
+                            <option value="keep">Giữ nguyên bố cục gốc</option>
+                        </select>
+                    </div>
+                    <label style="grid-column:1 / -1; display:flex; align-items:center; gap:0.4rem; cursor:pointer; color:var(--text-muted); margin-top:0.15rem;">
+                        <input type="checkbox" id="chkMtRenumber"> 🔢 Đánh lại số thứ tự Câu 1:, Câu 2:... tuần tự toàn bài
+                    </label>
+                </div>
+            </div>
+
+            <div id="mtFileList" style="display:flex; flex-direction:column; gap:0.4rem; max-height:160px; overflow-y:auto; margin-bottom:1rem;">
+                <div style="color:var(--text-muted); font-size:0.86rem; text-align:center;">Chưa chọn file .docx nào</div>
+            </div>
+
+            <div id="mtConvertProgressWrap" style="display:none; margin-bottom:0.9rem; padding:0.75rem 0.9rem; border-radius:10px; background:rgba(245, 158, 11, 0.08); border:1px solid rgba(245, 158, 11, 0.4);">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; font-size:0.84rem; color:#fbbf24; margin-bottom:0.45rem;">
+                    <span id="mtProgressLabel">⏳ Đang khởi tạo...</span>
+                    <strong id="mtProgressPct">0%</strong>
+                </div>
+                <div style="width:100%; height:8px; background:rgba(255,255,255,0.1); border-radius:999px; overflow:hidden;">
+                    <div id="mtProgressBar" style="width:0%; height:100%; background:linear-gradient(90deg, #f59e0b, #ea580c); border-radius:999px; transition:width 0.2s ease;"></div>
+                </div>
+            </div>
+
+            <div id="mtConvertStatus" style="display:none; padding:0.75rem 0.9rem; border-radius:10px; border:1px solid var(--border); font-size:0.86rem; margin-bottom:1rem; line-height:1.45;"></div>
+
+            <div style="display:flex; justify-content:flex-end; gap:0.6rem;">
+                <button type="button" class="btn btn-outline" id="btnCancelMtConvert" onclick="cancelMtDocxConvert()"
+                    style="display:none; border-color:#ef4444; color:#f87171;">
+                    ⛔ Hủy
+                </button>
+                <button type="button" class="btn btn-outline" onclick="closeMtConvertModal()">Đóng</button>
+                <button type="button" class="btn" id="btnRunMtConvert" onclick="runMtDocxConvert()" disabled
+                    style="background:linear-gradient(135deg, #f59e0b, #ea580c); color:white; font-weight:700;">
+                    ⚡ Bắt đầu chuyển đổi ngay
+                </button>
+            </div>
+        </div>
+    </div>
+    <!-- 📷 Modal Chụp & Scan Tài Liệu (Tối ưu Mobile) -->
+    <div id="scannerModal" class="scanner-modal-backdrop">
+        <div class="scanner-modal-box">
+            <div class="scanner-header">
+                <div style="font-weight:700; font-size:1rem; display:flex; align-items:center; gap:0.45rem;">
+                    <span>📷</span> Chỉnh 4 góc & Scan tài liệu
+                </div>
+                <button class="btn btn-outline" style="padding:0.25rem 0.65rem;" onclick="closeScannerModal()">✕</button>
+            </div>
+
+            <div class="scanner-stage" id="scannerStage">
+                <canvas id="scannerCanvas"></canvas>
+                <img id="scannerPreviewImg" alt="Xem trước trang scan">
+                <div id="scannerLoading" class="scanner-loading-overlay">⏳ Đang xử lý...</div>
+            </div>
+
+            <div class="scanner-controls">
+                <div class="scanner-filter-row">
+                    <button class="scan-filter-btn active" data-mode="magic" onclick="setScannerMode('magic')">✨ Magic Color</button>
+                    <button class="scan-filter-btn" data-mode="bw" onclick="setScannerMode('bw')">🖤 Đen trắng</button>
+                    <button class="scan-filter-btn" data-mode="gray" onclick="setScannerMode('gray')">🌫️ Xám sạch</button>
+                    <button class="scan-filter-btn" data-mode="original" onclick="setScannerMode('original')">🖼️ Gốc</button>
+                </div>
+
+                <div class="scanner-actions-row">
+                    <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                        <button class="btn btn-outline" id="btnScannerRotate" style="padding:0.4rem 0.65rem; font-size:0.82rem;" onclick="rotateScanner()">🔄 Xoay 90°</button>
+                        <button class="btn btn-outline" style="padding:0.4rem 0.65rem; font-size:0.82rem;" onclick="resetScannerCorners()">⬜ Toàn ảnh</button>
+                        <button class="btn btn-outline" id="btnScannerPreview" style="padding:0.4rem 0.65rem; font-size:0.82rem;" onclick="toggleScannerPreview()">👁️ Xem thử</button>
+                    </div>
+                    <div style="display:flex; gap:0.45rem; flex-wrap:wrap;">
+                        <button class="btn btn-outline" style="padding:0.48rem 0.8rem; font-size:0.85rem;" onclick="saveScannedPage(true)">➕ Lưu & Chụp tiếp</button>
+                        <button class="btn btn-emerald" style="padding:0.48rem 0.95rem; font-size:0.88rem;" onclick="saveScannedPage(false)">✅ Lưu trang này</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 📤 Modal 1-Chạm Chia Sẻ PDF (Fallback cho iOS Safari) -->
+    <div id="pdfShareReadyModal" onclick="if(event.target===this) closePdfShareReadyModal()"
+        style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72); backdrop-filter:blur(4px); z-index:10060; align-items:center; justify-content:center; padding:1rem;">
+        <div style="background:var(--surface, #1e293b); border:1px solid var(--border, #334155); border-radius:16px; width:min(400px, 94vw); padding:1.35rem; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,0.5);">
+            <div style="font-size:2.2rem; margin-bottom:0.4rem;">📄</div>
+            <h3 style="margin:0 0 0.35rem 0;">File PDF đã sẵn sàng!</h3>
+            <p id="pdfShareReadyInfo" style="color:var(--text-muted); font-size:0.88rem; margin-bottom:1.1rem;"></p>
+            <div style="display:flex; flex-direction:column; gap:0.6rem;">
+                <button class="btn btn-emerald" style="width:100%; padding:0.75rem; font-size:0.95rem;" onclick="sharePendingPdfNow()">
+                    📤 Gửi ngay sang Messenger / Zalo
+                </button>
+                <button class="btn btn-outline" style="width:100%; padding:0.65rem;" onclick="downloadPendingPdfNow()">
+                    ⬇️ Tải PDF về máy
+                </button>
+                <button class="btn btn-outline" style="width:100%; padding:0.5rem; opacity:0.75;" onclick="closePdfShareReadyModal()">
+                    Đóng
+                </button>
+            </div>
+        </div>
+    </div>
+
 </body>
 
 </html>

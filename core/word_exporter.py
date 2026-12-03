@@ -16,6 +16,7 @@ Quy chuẩn định dạng:
 import re
 import os
 import copy
+import threading
 from pathlib import Path
 from PIL import Image as PILImage
 from lxml import etree
@@ -372,6 +373,14 @@ def sanitize_text_aesthetics(text: str) -> str:
     if not text:
         return ""
 
+    # 0. Bảo vệ tuyệt đối các khối Display Math ($$...$$) trước khi dọn dẹp văn bản (Math Immutability)
+    display_math_map = {}
+    def _mask_display_math(m):
+        key = f"@@__DISPLAY_MATH_SAFE_{len(display_math_map)}__@@"
+        display_math_map[key] = m.group(0)
+        return key
+    text = re.sub(r'\$\$[\s\S]+?\$\$', _mask_display_math, text)
+
     # 1. Nắn số thập phân dính vạch đứng (OCR đọc nhầm dấu phẩy thành |)
     text = re.sub(r'(\d+)\|(\d+)', r'\1,\2', text)
 
@@ -430,11 +439,15 @@ def sanitize_text_aesthetics(text: str) -> str:
         return f"${inner}$"
     text = re.sub(r'(?<!\$)\$(?!\$)([^\$\n]+?)(?<!\$)\$(?!\$)', _trim_math_token, text)
 
-    # 7. Xóa dấu $ rỗng
-    text = re.sub(r'\$[ \t]*\$', '', text)
+    # 7. Xóa dấu $ rỗng (chỉ xóa $   $ có khoảng trắng ở giữa, TUYỆT ĐỐI không xóa $$ của Display Math)
+    text = re.sub(r'(?<!\$)\$[ \t]+\$(?!\$)', '', text)
 
     # 8. Xóa khoảng trắng kép (collapsing multiple spaces to single space)
     text = re.sub(r'[ \t]{2,}', ' ', text)
+
+    # 9. Khôi phục nguyên vẹn các khối Display Math ($$...$$)
+    for k, v in display_math_map.items():
+        text = text.replace(k, v)
 
     return text
 
@@ -1342,20 +1355,20 @@ def normalize_choice_structure(text: str) -> str:
 
         # 🎯 CHỈ nhận B. là phương án khi trong câu đã xuất hiện A.
         if lbl.startswith('B.'):
-            if not re.search(r'(?:^|\n|\s)A\.\s+', q_text):
+            if not re.search(r'(?:^|\n|\s)A\.(?:\s+|(?=\$|\@\@__MATH_BLOCK_))', q_text):
                 return full
         elif lbl.startswith('C.'):
-            if not re.search(r'(?:^|\n|\s)B\.\s+', q_text):
+            if not re.search(r'(?:^|\n|\s)B\.(?:\s+|(?=\$|\@\@__MATH_BLOCK_))', q_text):
                 return full
         elif lbl.startswith('D.'):
-            if not re.search(r'(?:^|\n|\s)C\.\s+', q_text):
+            if not re.search(r'(?:^|\n|\s)C\.(?:\s+|(?=\$|\@\@__MATH_BLOCK_))', q_text):
                 return full
 
         return f"\n\n{lbl} "
 
     # Chạy tuần tự B -> C -> D để đảm bảo C. và D. luôn nhận diện được phương án liền trước đã tách
     for _target_lbl in ('B', 'C', 'D'):
-        text = re.sub(rf'(?<!\n)\s*(\b{_target_lbl}\.\s+)', _split_choice_bcd, text)
+        text = re.sub(rf'(?<!\n)\s*(\b{_target_lbl}\.)(?:\s+|(?=\$|\@\@__MATH_BLOCK_))', _split_choice_bcd, text)
 
     # Đảm bảo ngắt dòng cho bất kỳ A. nào đứng độc lập nếu theo sau có B. (bảo vệ Chọn A., Đáp án A.)
     def _split_choice_a(m):
@@ -1564,6 +1577,12 @@ def split_into_paragraphs(text: str) -> list[str]:
     # không bị bất kỳ regex tách ý tự luận hay ngắt dòng nào làm đứt gãy
     text, math_map = mask_math_blocks(text)
 
+    # Đảm bảo mọi khối Display Math ($$...$$) đứng trên đoạn độc lập
+    # để không bị dính vào câu dẫn hay nuốt mất phương án A., B., C., D. đi sau
+    for m_tok, m_orig in math_map.items():
+        if m_orig.startswith('$$') and m_orig.endswith('$$'):
+            text = re.sub(r'[ \t]*' + re.escape(m_tok) + r'[ \t]*', f'\n\n{m_tok}\n\n', text)
+
     # Tách dòng trước mỗi tiêu đề Câu / Bài / Đề / Ví dụ
     # Bắt buộc: Câu/Bài viết hoa, theo sau số là :, . hoặc điểm số trong ngoặc.
     # Luôn ngắt paragraph độc lập trước mỗi Câu \d+: hoặc Bài \d+:, bất kể câu trước kết thúc bằng gì.
@@ -1732,8 +1751,24 @@ def split_into_paragraphs(text: str) -> list[str]:
 # WORD DOCUMENT BUILDER
 # ═══════════════════════════════════════════
 
+# Thread-local active MathType context (khi math_format="mathtype")
+_MT_CONTEXT = threading.local()
+
+
 def add_math_to_paragraph(paragraph, latex_str: str, is_display: bool = False):
-    """Thêm công thức OMML vào paragraph của Word."""
+    """Thêm công thức OMML hoặc MathType OLE (khi math_format='mathtype') vào paragraph của Word."""
+    mt_converter = getattr(_MT_CONTEXT, "converter", None)
+    mt_embedder = getattr(_MT_CONTEXT, "embedder", None)
+    if mt_converter is not None and mt_embedder is not None:
+        try:
+            cleaned = clean_latex_math(latex_str)
+            eqn = mt_converter.convert(cleaned, is_display=is_display)
+            if eqn is not None:
+                mt_embedder.add_equation_to_paragraph(paragraph, eqn, is_display=is_display)
+                return
+        except Exception:
+            pass  # Fallback an toàn sang OMML nếu 1 công thức đặc biệt không dịch được bằng MathType
+
     try:
         omml_element = latex_to_omml(latex_str)
 
@@ -2419,9 +2454,68 @@ def export_latex_to_docx(
     - Giãn dòng tùy chỉnh (mặc định 1.15, Space after 3pt)
     - Tự động cân 4 cột / 3 cột / 2 cột dùng Tab Stop co giãn theo bề rộng vùng in
     - Chèn ảnh trực tiếp nếu có file cắt ảnh (không chèn caption thừa bên dưới)
-    - Hỗ trợ 2 chế độ công thức: OMML (Word native equation) hoặc LaTeX text ($...$, $$...$$)
+    - Hỗ trợ 3 chế độ công thức:
+        + "omml": Word Native Equation (OMML)
+        + "mathtype": MathType 7.0 OLE Object (MTEF + WMF, siêu nhanh trong RAM)
+        + "latex": Văn bản LaTeX giữ nguyên ($...$, $$...$$)
     """
     doc = Document()
+    is_mathtype_mode = (str(math_format).lower() in ("mathtype", "mt", "ole"))
+
+    if is_mathtype_mode:
+        from core.mathtype_builder import MathTypeConverter, DocxMathTypeEmbedder
+        with MathTypeConverter() as mt_conv:
+            _MT_CONTEXT.converter = mt_conv
+            _MT_CONTEXT.embedder = DocxMathTypeEmbedder(doc)
+            try:
+                return _export_latex_to_docx_body(
+                    doc=doc,
+                    pages_data=pages_data,
+                    output_path=output_path,
+                    title=title,
+                    session_dir=session_dir,
+                    math_format="mathtype",
+                    margin_top=margin_top,
+                    margin_bottom=margin_bottom,
+                    margin_left=margin_left,
+                    margin_right=margin_right,
+                    line_spacing=line_spacing,
+                    space_after=space_after,
+                )
+            finally:
+                _MT_CONTEXT.converter = None
+                _MT_CONTEXT.embedder = None
+
+    return _export_latex_to_docx_body(
+        doc=doc,
+        pages_data=pages_data,
+        output_path=output_path,
+        title=title,
+        session_dir=session_dir,
+        math_format=math_format,
+        margin_top=margin_top,
+        margin_bottom=margin_bottom,
+        margin_left=margin_left,
+        margin_right=margin_right,
+        line_spacing=line_spacing,
+        space_after=space_after,
+    )
+
+
+def _export_latex_to_docx_body(
+    doc,
+    pages_data: list[dict],
+    output_path: str,
+    title: str = "Tài liệu Toán học",
+    session_dir: str | Path = None,
+    math_format: str = "omml",
+    margin_top: float = 2.0,
+    margin_bottom: float = 2.0,
+    margin_left: float = 3.0,
+    margin_right: float = 2.0,
+    line_spacing: float = 1.15,
+    space_after: float = 3.0,
+) -> str:
     is_latex_mode = (str(math_format).lower() in ("latex", "raw", "text"))
 
     m_top = max(0.4, min(5.0, float(margin_top)))
@@ -2711,7 +2805,7 @@ def export_latex_to_docx(
 
                 body_text = m_question.group(2).strip()
                 body_segments = parse_latex_content(body_text)
-                for b_seg in body_segments:
+                for seg_idx, b_seg in enumerate(body_segments):
                     if b_seg['type'] == 'text_runs':
                         for r_info in b_seg['runs']:
                             txt = r_info['text']
@@ -2737,6 +2831,16 @@ def export_latex_to_docx(
                             p_disp.paragraph_format.space_before = Pt(4)
                             p_disp.paragraph_format.space_after = Pt(6)
                             add_math_to_paragraph(p_disp, b_seg['content'], is_display=True)
+                        # Nếu vẫn còn nội dung phía sau display_math, tạo paragraph mới ở DƯỚI p_disp
+                        has_more = any(
+                            (s['type'] != 'text_runs') or any(r['text'].strip() for r in s.get('runs', []))
+                            for s in body_segments[seg_idx + 1:]
+                        )
+                        if has_more:
+                            p = doc.add_paragraph()
+                            p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+                            p.paragraph_format.space_before = Pt(0)
+                            p.paragraph_format.space_after = Pt(min(s_after, 3.0))
                 continue
 
             # ── 6. Phân loại & xử lý KHỐI LỜI GIẢI / HƯỚNG DẪN GIẢI ──
